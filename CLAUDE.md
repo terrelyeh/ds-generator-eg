@@ -101,7 +101,10 @@
   兩次都是本機 build 全綠、只有 Vercel 會爆。**本機 build 過不代表依賴宣告對了。**
 - **在 git worktree 裡驗證**（worktree 的 `node_modules` 是指回主目錄的 symlink）：
   ① `@eg/*` 會解析到**主目錄**的 packages——改了 `packages/*`，要讓 tsc 看到就暫時在
-  `apps/<app>/node_modules/@eg/` 放一條指向 worktree 的 link，驗完拿掉；
+  `apps/<app>/node_modules/@eg/` 放一條指向 worktree 的 link，驗完拿掉。
+  （2026-12-09 的做法:worktree 根目錄建一個真的 `node_modules/`,裡面除了 `@eg` 都 symlink 到主目錄,
+  `@eg/{db,auth,google,llm}` 指到 `../../packages/*`。**`git worktree remove` 前先刪掉它**。
+  症狀是新加的 Permission 字串 tsc 報不存在——它讀的是主目錄的舊 `permissions.ts`）；
   ② `next dev` 的 Turbopack 拒絕指到 root 外面的 symlink——加 `--webpack`；
   ③ Tailwind v4 以**啟動目錄**為掃描基準——一定要從 `apps/<app>` 裡面啟動，否則新元件的 class
   不會產生，畫面看起來像版型壞掉。

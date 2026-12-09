@@ -15,6 +15,12 @@ EnGenius 產品規格管理與 Datasheet 自動化系統。從 Google Sheets 同
 - 產品線 tab 有獨立 URL（reload 不跳回第一個 tab）
 - **Product Status**：Active / Upcoming / Pending 篩選與 badge 顯示
 
+### 規格表健檢（`/health`）
+- 導覽列「規格表健檢」，**所有登入的人都看得到**；旁邊的數字是還沒補的地方有幾處（同一列影響好幾台算一處）
+- **請檢查 Sheet**：依產品線列出要補的地方——哪一列、哪裡有問題、怎麼改、影響哪幾台，「在試算表開啟」直接跳到那幾格；7 天內解決的收在最下面
+- **排程工作**：每日同步、EnGenie 重新索引、官網檢查、健康檢查本身——上次跑完是什麼時候、有沒有成功、是不是太久沒跑
+- **產品線**：每條線上次同步的時間，以及「立即檢查」——只讀規格表、不改產品資料，PM 改完 Sheet 可以馬上確認改對了（一次一條線；資料要等下一次同步才會更新）
+
 ### Product Detail
 - **Sticky header** — 下拉時 Model 名稱、版本、按鈕固定在頂部
 - Overview & Key Features（從 Google Sheets 同步）
@@ -208,7 +214,11 @@ SpecHub 原本的 **AI 問答（Ask）、知識庫索引管理（Knowledge Base�
 - **Auto Re-index RAG**：sync 完成後自動重建有變動 product 的向量索引，讓 Ask SpecHub 馬上能回答新內容
 - **Resync versions from Drive**（Dashboard `Sync ▾` 選項）— 一鍵重新掃 Drive 把 DB 版號拉到跟實際 PDF 一致，PM 手動動 Drive 後可修正
 - Telegram 通知：按產品線分組的精簡摘要格式
-- **「請檢查 Sheet」警告** — 規格表同一個分類出現兩次（例如不小心複製了一整塊），同步完成時會跳黃色提示，Telegram 報告最上方也會列出型號與重複的分類
+- **「請檢查 Sheet」警告** — 規格表裡會讓 datasheet 印錯或漏印的寫法，同步照常完成，但會跳黃色提示，Telegram 報告最上方也會列出來。目前抓兩種：
+  - 同一個分類出現兩次（例如不小心複製了一整塊）——datasheet 會印兩次
+  - A 欄沒有規格名稱的列（包括合併儲存格的下面幾列）——這一列的內容不會被同步，datasheet 上就少那一段
+
+  警告也會留在「規格表健檢」頁，問題修好後，下一次同步或立即檢查讀到就自動標成已解決
 - **Storage 只留最新版 PDF** — 產新版 PDF 後，雲端上同型號同語言的舊版會自動清掉（Drive 上的歷史版本不受影響）
 
 ### Documentation

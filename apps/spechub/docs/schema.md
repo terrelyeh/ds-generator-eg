@@ -89,6 +89,12 @@ hardware_image（此欄 nullable，清空用 `null` 才對）, qr_label, qr_url,
   locale 只有 en / ja / zh-TW（西文沒有官網）
 - `website_site_state`（migration `00062`）— 每站一列,每日檢查改寫:正式站與測試站最新內容的 `modified`、
   `last_push_at` + `push_detected`（false = 還只是下限）、`pending`（測試站上比正式站新的 datasheet,JSON）
+- `sync_warnings`（migration `00064`）— 同步／立即檢查發現的 Sheet 問題,一個 **(product_name, kind, key)** 一列:
+  `kind` = `duplicate_section`（key 是分類名）／`unlabeled_row`（key 是列號）,`message` 是 Telegram 上那一行,
+  `first_seen_at` / `last_seen_at` / `resolved_at`（null = 未解決,有 partial index）。解決不刪,再出現就重開同一列。
+  RLS 開、沒有 policy,只有 service role 讀寫（`/api/sync`、`/api/health/check`、`/health` 頁）
+- `job_heartbeats`（migration `00054`）— 每支排程一列,跑完時覆寫 `last_run_at` / `ok` / `detail`;
+  每日健康檢查和 `/health` 的「排程工作」讀它。service role only
 - `profiles` — role TEXT CHECK (admin/editor/pm/viewer)；
   `email_whitelist` — 邀請制白名單
 
