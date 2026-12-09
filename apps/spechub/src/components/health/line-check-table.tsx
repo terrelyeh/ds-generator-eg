@@ -9,16 +9,30 @@ import { formatTwTime, type WarningItem } from "@/lib/health/page-data";
 type CheckState =
   | { status: "idle" }
   | { status: "running" }
-  | { status: "done"; places: number; models: number; summary: string; stored: boolean }
+  | { status: "done"; places: number; suggestions: number; models: number; summary: string; stored: boolean }
   | { status: "error"; message: string };
+
+const rows = (a: number, b: number) => `第 ${a}${b > a ? `–${b}` : ""} 列`;
 
 function summarise(items: WarningItem[]): string {
   return items
-    .map((i) =>
-      i.kind === "unlabeled_row"
-        ? `第 ${i.firstRow}${i.lastRow > i.firstRow ? `–${i.lastRow}` : ""} 列沒有標籤（${i.models.length} 台）`
-        : `「${i.category}」重複（${i.models.length} 台）`,
-    )
+    .map((i) => {
+      const n = `（${i.models.length} 台）`;
+      switch (i.kind) {
+        case "unlabeled_row":
+          return `${rows(i.firstRow, i.lastRow)}沒有標籤${n}`;
+        case "duplicate_section":
+          return `「${i.category}」重複${n}`;
+        case "hidden_column":
+          return `${i.column} 欄隱藏${n}`;
+        case "hidden_row":
+          return `${rows(i.firstRow, i.lastRow)}隱藏${n}`;
+        case "missing_required":
+          return `缺「${i.requirement}」${n}`;
+        case "style":
+          return `${i.title}${n}`;
+      }
+    })
     .join("、");
 }
 
@@ -40,7 +54,7 @@ export function LineCheckTable({ lines, now }: { lines: { name: string; lastSync
         body: JSON.stringify({ line }),
       });
       const body = (await res.json().catch(() => null)) as
-        | { error?: string; places?: number; models?: number; items?: WarningItem[]; stored?: boolean }
+        | { error?: string; places?: number; suggestions?: number; models?: number; items?: WarningItem[]; stored?: boolean }
         | null;
       if (!res.ok || !body) {
         const message = body?.error ?? `檢查失敗（${res.status}）`;
@@ -53,6 +67,7 @@ export function LineCheckTable({ lines, now }: { lines: { name: string; lastSync
         [line]: {
           status: "done",
           places: body.places ?? 0,
+          suggestions: body.suggestions ?? 0,
           models: body.models ?? 0,
           summary: summarise(body.items ?? []),
           stored: body.stored !== false,
@@ -107,9 +122,15 @@ export function LineCheckTable({ lines, now }: { lines: { name: string; lastSync
                     )}
                     {c.status === "done" &&
                       (c.places === 0 ? (
-                        <span className="text-emerald-700">✓ 沒有發現問題（{c.models} 台）</span>
+                        <span className="text-emerald-700">
+                          ✓ 沒有發現問題（{c.models} 台）
+                          {c.suggestions > 0 && <span className="text-muted-foreground">・寫法建議 {c.suggestions} 條</span>}
+                        </span>
                       ) : (
-                        <span className="text-amber-800">⚠ {c.summary}</span>
+                        <span className="text-amber-800">
+                          ⚠ {c.summary}
+                          {c.suggestions > 0 && <span className="text-muted-foreground">・寫法建議 {c.suggestions} 條</span>}
+                        </span>
                       ))}
                     {c.status === "error" && <span className="text-red-700">✕ {c.message}</span>}
                   </td>

@@ -46,6 +46,8 @@ Three-layer enforcement:
 `health.view`（`/health` 規格表健檢與它的立即檢查）開給**四種角色**——要補 Sheet 的是 PM,他們不一定在
 Telegram 群組裡,也沒有 `sync.run`。立即檢查用 `gateWithRateLimit`（每人每分鐘 6 次）。
 
+`spec_checks.edit`（設定 →「規格寫法與必填」）= admin/editor/pm:PM 管規格表、MKT 管用字,跟詞庫同一批人。
+
 Settings hub 用 `roles: ["admin"]` 過濾敏感卡片（API Keys、Ask Welcome、Ask Personas、Users）；Editor 只看到 Glossary + Typography 兩張。Settings 子頁守門用 `requirePagePermission("settings.edit_xxx")` 而非 `adminOnly()`，讓權限矩陣為單一真相來源。
 
 **Sign-in flow** uses PKCE via `@supabase/ssr` browser client. Caveats:

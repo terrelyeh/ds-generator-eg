@@ -28,7 +28,8 @@ import type { ChangeEntry } from "@/lib/notifications";
 import { reconcileSyncWarnings, type FoundWarning } from "@/lib/sync/warning-store";
 import type { SheetSpecSection } from "@/lib/google/sheets";
 import { diffSpecTables } from "@/lib/sync/spec-diff";
-import { findSheetWarnings } from "@/lib/sync/sheet-warnings";
+import { findSheetWarnings, isSuggestion, RULE_KINDS, SHEET_KINDS } from "@/lib/sync/sheet-warnings";
+import { loadSpecChecks } from "@/lib/sync/spec-checks";
 import type { ProductLine } from "@eg/db/types";
 
 // Hobby plan limit: 60s. Pro plan: up to 300s. Setting to plan-safe 60s.
@@ -202,7 +203,13 @@ export async function POST(request: Request) {
 
   // Collect changes for notifications
   const allChanges: ChangeEntry[] = [];
+  // What goes to Telegram and the Sync toast: suggestions (style) are left
+  // out — they wait on the health page instead of shouting every morning.
   const allWarnings: FoundWarning[] = [];
+  // The Settings rules (style, required specs), read once for the run. null
+  // = could not read them: the sheet's own checks still run, the rule ones
+  // are skipped — and NOT reconciled, so open ones are not wrongly resolved.
+  const specChecks = await loadSpecChecks(supabase);
   // One Drive listing per folder for the whole run — see DriveListingCache.
   const listing = new DriveListingCache();
 
@@ -271,6 +278,8 @@ export async function POST(request: Request) {
       const modelNames = [...allProducts.keys()];
       const changesStart = allChanges.length;
       const warningsStart = allWarnings.length;
+      // Everything found on this line, suggestions included — for the table.
+      const lineFound: FoundWarning[] = [];
 
       /**
        * One product, start to finish. Products on a line share no rows —
@@ -284,7 +293,9 @@ export async function POST(request: Request) {
       ): Promise<void> => {
         // A section printed twice is a sheet mistake sync can't judge — the
         // sheet is the source of truth — so it stores it and says so.
-        for (const w of findSheetWarnings(pl.name, modelName, sheetData)) {
+        for (const w of findSheetWarnings(pl.name, modelName, sheetData, specChecks)) {
+          lineFound.push(w);
+          if (isSuggestion(w.kind)) continue;
           allWarnings.push(w);
           (lineResult.warnings ??= []).push(`${modelName}: ${w.message}`);
         }
@@ -609,8 +620,12 @@ export async function POST(request: Request) {
         productLine: pl.name,
         readModels: modelNames,
         wholeLine: !filterModel,
-        found: allWarnings.slice(warningsStart),
+        checkedKinds: specChecks ? [...SHEET_KINDS, ...RULE_KINDS] : SHEET_KINDS,
+        found: lineFound,
       });
+      if (!specChecks) {
+        lineResult.errors.push("寫法規則和必填規格讀不到，這次沒有檢查這兩項");
+      }
       if (!stored.ok) {
         lineResult.errors.push("「請檢查 Sheet」警告沒有存進資料庫 — 健康檢查頁會少這條線的資料");
       }

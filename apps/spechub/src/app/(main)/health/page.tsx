@@ -2,7 +2,7 @@ import { createAdminClient } from "@eg/db/admin";
 import { requirePagePermission } from "@eg/auth/page-guards";
 import { loadHealthPage } from "@/lib/health/load";
 import { countPlaces, formatTwTime, jobStatuses } from "@/lib/health/page-data";
-import { SheetProblems } from "@/components/health/sheet-problems";
+import { SheetProblems, StyleSuggestions } from "@/components/health/sheet-problems";
 import { JobTable } from "@/components/health/job-table";
 import { LineCheckTable } from "@/components/health/line-check-table";
 
@@ -52,6 +52,7 @@ export default async function HealthPage() {
       </div>
 
       <SheetProblems groups={data.groups} resolved={data.resolved} readOk={data.warningsReadOk} now={now.toISOString()} />
+      <StyleSuggestions groups={data.suggestions} readOk={data.warningsReadOk} />
       <JobTable jobs={jobs} now={now.toISOString()} />
       <LineCheckTable
         lines={data.lines

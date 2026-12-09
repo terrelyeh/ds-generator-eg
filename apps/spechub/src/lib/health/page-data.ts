@@ -8,6 +8,9 @@
  * merged label spanning rows 23–25 is one fix too. So unlabeled rows are
  * grouped by line and by the set of models they affect, and consecutive
  * row numbers merge into a range. The navbar badge counts these.
+ *
+ * Style findings are suggestions (see isSuggestion): callers group them
+ * separately and leave them off the badge.
  */
 import { EXPECTED_JOBS } from "@/lib/monitoring/health";
 
@@ -24,7 +27,10 @@ export interface LineSheet {
   name: string;
   sheet_id: string | null;
   detail_specs_gid: string | null;
+  overview_gid?: string | null;
 }
+
+export type SheetTab = "detail" | "overview";
 
 export type WarningItem =
   | {
@@ -43,6 +49,44 @@ export type WarningItem =
       models: string[];
       since: string;
       href: string | null;
+    }
+  | {
+      kind: "hidden_column";
+      tab: SheetTab;
+      tabTitle: string;
+      column: string;
+      models: string[];
+      since: string;
+      href: string | null;
+    }
+  | {
+      kind: "hidden_row";
+      tab: SheetTab;
+      tabTitle: string;
+      firstRow: number;
+      lastRow: number;
+      labels: string[];
+      models: string[];
+      since: string;
+      href: string | null;
+    }
+  | {
+      kind: "missing_required";
+      /** "Compliance", or "Compliance / Regulatory Compliance". */
+      requirement: string;
+      models: string[];
+      since: string;
+      href: string | null;
+    }
+  | {
+      kind: "style";
+      /** 「Filitering」應寫成「Filtering」 */
+      title: string;
+      /** Where it appears, across the affected models. */
+      where: string[];
+      models: string[];
+      since: string;
+      href: string | null;
     };
 
 export interface WarningGroup {
@@ -58,14 +102,70 @@ export function quotedValue(message: string): string {
   return open >= 0 && close > open ? message.slice(open + 1, close) : "";
 }
 
-function sheetHref(sheet: LineSheet | undefined, range?: string): string | null {
+/** The first 「…」 of a message — the tab name in a hidden-cell message. */
+function firstQuoted(message: string): string {
+  const m = message.match(/「([^」]*)」/);
+  return m ? m[1] : "";
+}
+
+function sheetHref(sheet: LineSheet | undefined, range?: string, tab: SheetTab = "detail"): string | null {
   if (!sheet?.sheet_id) return null;
-  const gid = sheet.detail_specs_gid ? `gid=${sheet.detail_specs_gid}` : "";
+  const tabGid = tab === "overview" ? sheet.overview_gid : sheet.detail_specs_gid;
+  const gid = tabGid ? `gid=${tabGid}` : "";
   const r = range ? `${gid ? "&" : ""}range=${range}` : "";
   return `https://docs.google.com/spreadsheets/d/${sheet.sheet_id}/edit${gid || r ? `#${gid}${r}` : ""}`;
 }
 
 const earliest = (a: string, b: string) => (a < b ? a : b);
+const sameModels = (a: string[], b: string[]) => a.join("\u0000") === b.join("\u0000");
+
+/** Rows (tab:row keys) → per-row model lists, then runs of consecutive rows hitting the same models. */
+function rowRuns(
+  rows: OpenWarning[],
+  rowOf: (r: OpenWarning) => number,
+  valueOf: (r: OpenWarning) => string,
+): { firstRow: number; lastRow: number; values: string[]; models: string[]; since: string }[] {
+  const perRow = new Map<number, { models: string[]; value: string; since: string }>();
+  for (const r of rows) {
+    const row = rowOf(r);
+    if (!Number.isFinite(row)) continue;
+    const entry = perRow.get(row) ?? { models: [], value: valueOf(r), since: r.first_seen_at };
+    entry.models.push(r.product_name);
+    entry.since = earliest(entry.since, r.first_seen_at);
+    perRow.set(row, entry);
+  }
+  const runs: { firstRow: number; lastRow: number; values: string[]; models: string[]; since: string }[] = [];
+  for (const row of [...perRow.keys()].sort((a, b) => a - b)) {
+    const entry = perRow.get(row)!;
+    const models = [...entry.models].sort();
+    const last = runs[runs.length - 1];
+    if (last && last.lastRow === row - 1 && sameModels(last.models, models)) {
+      last.lastRow = row;
+      last.values.push(entry.value);
+      last.since = earliest(last.since, entry.since);
+      continue;
+    }
+    runs.push({ firstRow: row, lastRow: row, values: [entry.value], models, since: entry.since });
+  }
+  return runs;
+}
+
+/** Rows grouped by key → models, earliest first-seen, first message. */
+function byKey(rows: OpenWarning[]): Map<string, { models: string[]; since: string; message: string; messages: string[] }> {
+  const out = new Map<string, { models: string[]; since: string; message: string; messages: string[] }>();
+  for (const r of rows) {
+    const entry = out.get(r.key) ?? { models: [], since: r.first_seen_at, message: r.message, messages: [] };
+    entry.models.push(r.product_name);
+    entry.messages.push(r.message);
+    entry.since = earliest(entry.since, r.first_seen_at);
+    out.set(r.key, entry);
+  }
+  for (const e of out.values()) e.models.sort();
+  return out;
+}
+
+const tabOf = (key: string): SheetTab => (key.startsWith("overview:") ? "overview" : "detail");
+const refOf = (key: string) => key.slice(key.indexOf(":") + 1);
 
 export function groupOpenWarnings(rows: OpenWarning[], sheets: LineSheet[]): WarningGroup[] {
   const sheetByLine = new Map(sheets.map((s) => [s.name, s]));
@@ -80,53 +180,76 @@ export function groupOpenWarnings(rows: OpenWarning[], sheets: LineSheet[]): War
   for (const [line, lineRows] of byLine) {
     const sheet = sheetByLine.get(line);
     const items: WarningItem[] = [];
+    const ofKind = (kind: string) => lineRows.filter((r) => r.kind === kind);
 
-    // ── unlabeled rows: row → models, then runs of consecutive rows that
-    // affect the same models.
-    const perRow = new Map<number, { models: string[]; value: string; since: string }>();
-    for (const r of lineRows.filter((r) => r.kind === "unlabeled_row")) {
-      const row = Number(r.key);
-      if (!Number.isFinite(row)) continue;
-      const entry = perRow.get(row) ?? { models: [], value: quotedValue(r.message), since: r.first_seen_at };
-      entry.models.push(r.product_name);
-      entry.since = earliest(entry.since, r.first_seen_at);
-      perRow.set(row, entry);
-    }
-    const sortedRows = [...perRow.keys()].sort((a, b) => a - b);
-    for (const row of sortedRows) {
-      const entry = perRow.get(row)!;
-      const models = [...entry.models].sort();
-      const last = items[items.length - 1];
-      if (
-        last?.kind === "unlabeled_row" &&
-        last.lastRow === row - 1 &&
-        last.models.join("\u0000") === models.join("\u0000")
-      ) {
-        last.lastRow = row;
-        last.values.push(entry.value);
-        last.since = earliest(last.since, entry.since);
-        continue;
-      }
-      items.push({ kind: "unlabeled_row", firstRow: row, lastRow: row, values: [entry.value], models, since: entry.since, href: null });
-    }
-    for (const item of items) {
-      if (item.kind !== "unlabeled_row") continue;
+    // ── unlabeled rows: runs of consecutive rows that affect the same models.
+    for (const run of rowRuns(ofKind("unlabeled_row"), (r) => Number(r.key), (r) => quotedValue(r.message))) {
       // Start one row up for a run: that row usually holds the label the
       // run belongs to (the merged cell, or the "Compliance" header).
-      const from = Math.max(1, item.firstRow - 1);
-      item.href = sheetHref(sheet, `A${from}:A${item.lastRow}`);
+      const from = Math.max(1, run.firstRow - 1);
+      items.push({ kind: "unlabeled_row", ...run, href: sheetHref(sheet, `A${from}:A${run.lastRow}`) });
     }
 
     // ── duplicated sections: one item per category.
-    const perCategory = new Map<string, { models: string[]; since: string }>();
-    for (const r of lineRows.filter((r) => r.kind === "duplicate_section")) {
-      const entry = perCategory.get(r.key) ?? { models: [], since: r.first_seen_at };
-      entry.models.push(r.product_name);
-      entry.since = earliest(entry.since, r.first_seen_at);
-      perCategory.set(r.key, entry);
+    for (const [category, e] of byKey(ofKind("duplicate_section"))) {
+      items.push({ kind: "duplicate_section", category, models: e.models, since: e.since, href: sheetHref(sheet) });
     }
-    for (const [category, entry] of perCategory) {
-      items.push({ kind: "duplicate_section", category, models: [...entry.models].sort(), since: entry.since, href: sheetHref(sheet) });
+
+    // ── hidden columns: one per tab + column (one model each, normally).
+    for (const [key, e] of byKey(ofKind("hidden_column"))) {
+      const tab = tabOf(key);
+      const column = refOf(key);
+      items.push({
+        kind: "hidden_column",
+        tab,
+        tabTitle: firstQuoted(e.message),
+        column,
+        models: e.models,
+        since: e.since,
+        href: sheetHref(sheet, `${column}:${column}`, tab),
+      });
+    }
+
+    // ── hidden rows: per tab, runs of consecutive rows hitting the same models.
+    for (const tab of ["detail", "overview"] as const) {
+      const tabRows = ofKind("hidden_row").filter((r) => tabOf(r.key) === tab);
+      if (tabRows.length === 0) continue;
+      for (const run of rowRuns(tabRows, (r) => Number(refOf(r.key)), (r) => quotedValue(r.message))) {
+        items.push({
+          kind: "hidden_row",
+          tab,
+          tabTitle: firstQuoted(tabRows[0].message),
+          firstRow: run.firstRow,
+          lastRow: run.lastRow,
+          labels: run.values,
+          models: run.models,
+          since: run.since,
+          href: sheetHref(sheet, `${run.firstRow}:${run.lastRow}`, tab),
+        });
+      }
+    }
+
+    // ── missing required specs: one per requirement.
+    for (const [requirement, e] of byKey(ofKind("missing_required"))) {
+      items.push({ kind: "missing_required", requirement, models: e.models, since: e.since, href: sheetHref(sheet) });
+    }
+
+    // ── style: one per rule, with every place it appears.
+    for (const [, e] of byKey(ofKind("style"))) {
+      const cut = e.message.lastIndexOf("（");
+      const where = new Set<string>();
+      for (const m of e.messages) {
+        const c = m.lastIndexOf("（");
+        if (c >= 0) m.slice(c + 1, m.endsWith("）") ? -1 : undefined).split("、").forEach((w) => w && where.add(w));
+      }
+      items.push({
+        kind: "style",
+        title: cut >= 0 ? e.message.slice(0, cut) : e.message,
+        where: [...where],
+        models: e.models,
+        since: e.since,
+        href: sheetHref(sheet),
+      });
     }
 
     if (items.length === 0) continue;
@@ -136,7 +259,7 @@ export function groupOpenWarnings(rows: OpenWarning[], sheets: LineSheet[]): War
   return groups.sort((a, b) => a.line.localeCompare(b.line));
 }
 
-/** The number on the navbar badge: places to fix, not models. */
+/** The number on the navbar badge: places to fix, not models. Pass must-fix groups only. */
 export function countPlaces(groups: WarningGroup[]): number {
   return groups.reduce((n, g) => n + g.items.length, 0);
 }

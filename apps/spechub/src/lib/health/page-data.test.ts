@@ -102,6 +102,77 @@ describe("groupOpenWarnings", () => {
   });
 });
 
+describe("groupOpenWarnings — hidden, required, style", () => {
+  const ap = [{ name: "Cloud AP", sheet_id: "APSHEET", detail_specs_gid: "11", overview_gid: "22" }];
+  const row = (kind: string, model: string, key: string, message: string): OpenWarning => ({
+    product_line: "Cloud AP",
+    product_name: model,
+    kind,
+    key,
+    message,
+    first_seen_at: SEEN,
+  });
+
+  it("a hidden column is one place, linked to that tab's column", () => {
+    const [g] = groupOpenWarnings(
+      [row("hidden_column", "ECW200", "overview:P", "「(1)Web -Overview」的 P 欄被隱藏，但這台照樣會同步、印在 datasheet 上")],
+      ap,
+    );
+    expect(g.items).toEqual([
+      expect.objectContaining({ kind: "hidden_column", tab: "overview", tabTitle: "(1)Web -Overview", column: "P", models: ["ECW200"] }),
+    ]);
+    expect(g.items[0].href).toBe("https://docs.google.com/spreadsheets/d/APSHEET/edit#gid=22&range=P:P");
+  });
+
+  it("consecutive hidden rows on the same models merge, per tab", () => {
+    const msg = (r: number, l: string) => `「Detail Specs」第 ${r} 列被隱藏，但內容照樣會印在 datasheet 上：「${l}」`;
+    const groups = groupOpenWarnings(
+      ["ECC100", "ECC500"].flatMap((m) => [
+        row("hidden_row", m, "detail:47", msg(47, "Audio Recognition")),
+        row("hidden_row", m, "detail:48", msg(48, "EnGenius Cloud AI")),
+      ]),
+      ap,
+    );
+    expect(countPlaces(groups)).toBe(1);
+    expect(groups[0].items[0]).toMatchObject({
+      kind: "hidden_row",
+      firstRow: 47,
+      lastRow: 48,
+      labels: ["Audio Recognition", "EnGenius Cloud AI"],
+      models: ["ECC100", "ECC500"],
+      href: "https://docs.google.com/spreadsheets/d/APSHEET/edit#gid=11&range=47:48",
+    });
+  });
+
+  it("one missing requirement across models is one place", () => {
+    const groups = groupOpenWarnings(
+      ["ECS1528", "ECS2310FP"].map((m) => row("missing_required", m, "Compliance", "缺少必填規格：「Compliance」分類")),
+      ap,
+    );
+    expect(groups[0].items).toEqual([
+      expect.objectContaining({ kind: "missing_required", requirement: "Compliance", models: ["ECS1528", "ECS2310FP"] }),
+    ]);
+  });
+
+  it("a style rule is one item, with every place it appears", () => {
+    const [g] = groupOpenWarnings(
+      [
+        row("style", "ECW260", "rule:1", "「º」應寫成「°」（Temperature Range）"),
+        row("style", "ENS621EXT", "rule:1", "「º」應寫成「°」（Operating Temperature、Storage Temperature）"),
+      ],
+      ap,
+    );
+    expect(g.items).toEqual([
+      expect.objectContaining({
+        kind: "style",
+        title: "「º」應寫成「°」",
+        where: ["Temperature Range", "Operating Temperature", "Storage Temperature"],
+        models: ["ECW260", "ENS621EXT"],
+      }),
+    ]);
+  });
+});
+
 describe("jobStatuses", () => {
   const now = new Date("2026-12-10T02:00:00Z");
   it("tells ok, failed, stale and missing apart", () => {

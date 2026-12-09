@@ -12,6 +12,7 @@ import {
   type LineSheet,
   type OpenWarning,
 } from "./page-data";
+import { isSuggestion } from "@/lib/sync/sheet-warnings";
 
 export interface LineRow extends LineSheet {
   last_synced_at: string | null;
@@ -41,7 +42,7 @@ export async function loadHealthPage(supabase: SupabaseClient) {
       .gte("resolved_at", since)
       .order("resolved_at", { ascending: false })
       .limit(50),
-    supabase.from("product_lines").select("name, sheet_id, detail_specs_gid, last_synced_at").order("name"),
+    supabase.from("product_lines").select("name, sheet_id, detail_specs_gid, overview_gid, last_synced_at").order("name"),
     supabase.from("job_heartbeats").select("job, last_run_at, ok, detail"),
   ]);
   // A failed read shows as an empty section, so say so in the logs.
@@ -51,8 +52,12 @@ export async function loadHealthPage(supabase: SupabaseClient) {
   logIfDbError("health heartbeats", heartbeats);
 
   const lineRows = (lines.data ?? []) as LineRow[];
+  const openRows = (open.data ?? []) as OpenWarning[];
   return {
-    groups: groupOpenWarnings((open.data ?? []) as OpenWarning[], lineRows),
+    /** Must fix — these are the badge's places. */
+    groups: groupOpenWarnings(openRows.filter((r) => !isSuggestion(r.kind)), lineRows),
+    /** Writing suggestions (style rules) — listed, not counted. */
+    suggestions: groupOpenWarnings(openRows.filter((r) => isSuggestion(r.kind)), lineRows),
     resolved: (resolved.data ?? []) as ResolvedWarning[],
     lines: lineRows,
     heartbeats: (heartbeats.data ?? []) as HeartbeatRow[],
@@ -69,10 +74,11 @@ export async function loadOpenPlaceCount(supabase: SupabaseClient): Promise<numb
   try {
     const [open, lines] = await Promise.all([
       supabase.from("sync_warnings").select("product_line, product_name, kind, key, message, first_seen_at").is("resolved_at", null),
-      supabase.from("product_lines").select("name, sheet_id, detail_specs_gid"),
+      supabase.from("product_lines").select("name, sheet_id, detail_specs_gid, overview_gid"),
     ]);
     if (!logIfDbError("health badge", open)) return 0;
-    return countPlaces(groupOpenWarnings((open.data ?? []) as OpenWarning[], (lines.data ?? []) as LineSheet[]));
+    const mustFix = ((open.data ?? []) as OpenWarning[]).filter((r) => !isSuggestion(r.kind));
+    return countPlaces(groupOpenWarnings(mustFix, (lines.data ?? []) as LineSheet[]));
   } catch (err) {
     console.error("[health badge] threw:", err instanceof Error ? err.message : String(err));
     return 0;

@@ -41,9 +41,16 @@ Dashboard 預設只顯示 Active，有 Active/All toggle。
   - `unlabeled_row` — A 欄空白、但這台的欄位有值（`lib/google/sheets.ts` 的 `findUnlabeledValueRows()`,
     從 `Model #` 下一列和 `Technical Specifications` 之後較晚的那列開始找;`-` 不算值）。
     parser 對沒標籤的列 `continue`,所以這種值**從來不會進資料庫**,合併儲存格只有最上面那格有字也一樣
-  - 照存不擋;回應的 `results[].warnings`、Sync 完成的黃色提示、Telegram「⚠️ 請檢查 Sheet」都會列出
+  - `hidden_column` / `hidden_row`（`findHiddenCells()`,migration 00065）— Detail Specs 和 overview 分頁裡
+    **被隱藏、但照樣會印**的欄／列:型號自己的欄（header 標 EOL 的不算）、有標籤且這台有值（不是 `-`）的列;
+    overview 只看 `parseOverviewData` 會讀的列。隱藏旗標跟著原本那次讀取一起拿,不多用額度。key 帶分頁
+    （`detail:AE`、`overview:5`）。Comparison 分頁不檢查:那邊的隱藏欄是刻意排除
+  - `missing_required` / `style`（`lib/sync/spec-checks.ts`）— 設定頁的必填規格與寫法對照表。Status Pending
+    的型號不查必填。`style` 是建議:存進表、上健檢頁,**不送 Telegram、不進 Sync 提示、不算徽章**
+  - 照存不擋;其餘種類在回應的 `results[].warnings`、Sync 完成的黃色提示、Telegram「⚠️ 請檢查 Sheet」都會列出
 - **`sync_warnings`（migration 00064）怎麼開／關**（`lib/sync/warning-store.ts`,`planWarningReconcile()` 是純函式）:
-  識別是 `(product_name, kind, key)`,key = 分類名或列號。**這次讀到的型號**:找到的開／更新
+  識別是 `(product_name, kind, key)`,key = 分類名、列號、`detail:AE`、`rule:<id>`…。**只 reconcile 這次檢查過的
+  kind**（`checkedKinds`）:設定的規則讀不到時,規則類的警告原樣保留。**這次讀到的型號**:找到的開／更新
   （`first_seen_at` 保留）、沒找到的標 `resolved_at`;**沒讀到的型號不動**（Smart Sync 跳過、`?model=` 的同線其他型號）;
   整條線都讀過時,Sheet 已經沒有的型號也一併解決。解決後再出現 = 同一列重開。
   寫入失敗不讓同步失敗,但會在 `lineResult.errors` 多一行。列號移動（上面插了一列）會變成一筆解決＋一筆新開
