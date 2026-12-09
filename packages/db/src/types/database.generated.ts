@@ -1466,6 +1466,42 @@ export type Database = {
           },
         ]
       }
+      sync_warnings: {
+        Row: {
+          first_seen_at: string
+          id: number
+          key: string
+          kind: string
+          last_seen_at: string
+          message: string
+          product_line: string
+          product_name: string
+          resolved_at: string | null
+        }
+        Insert: {
+          first_seen_at?: string
+          id?: never
+          key: string
+          kind: string
+          last_seen_at?: string
+          message: string
+          product_line: string
+          product_name: string
+          resolved_at?: string | null
+        }
+        Update: {
+          first_seen_at?: string
+          id?: never
+          key?: string
+          kind?: string
+          last_seen_at?: string
+          message?: string
+          product_line?: string
+          product_name?: string
+          resolved_at?: string | null
+        }
+        Relationships: []
+      }
       translation_glossary: {
         Row: {
           created_at: string | null

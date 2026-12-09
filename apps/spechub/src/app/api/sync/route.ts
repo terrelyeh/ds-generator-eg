@@ -24,7 +24,8 @@ import {
   loadLineDatasheetContent,
   loadSeriesSpecs,
 } from "@/lib/google/sheets-extra";
-import type { ChangeEntry, SyncWarning } from "@/lib/notifications";
+import type { ChangeEntry } from "@/lib/notifications";
+import { reconcileSyncWarnings, type FoundWarning } from "@/lib/sync/warning-store";
 import type { SheetSpecSection } from "@/lib/google/sheets";
 import { diffSpecTables, findDuplicateSections } from "@/lib/sync/spec-diff";
 import type { ProductLine } from "@eg/db/types";
@@ -200,7 +201,7 @@ export async function POST(request: Request) {
 
   // Collect changes for notifications
   const allChanges: ChangeEntry[] = [];
-  const allWarnings: SyncWarning[] = [];
+  const allWarnings: FoundWarning[] = [];
   // One Drive listing per folder for the whole run — see DriveListingCache.
   const listing = new DriveListingCache();
 
@@ -282,12 +283,11 @@ export async function POST(request: Request) {
       ): Promise<void> => {
         // A section printed twice is a sheet mistake sync can't judge — the
         // sheet is the source of truth — so it stores it and says so.
-        const duplicates = findDuplicateSections(sheetData.spec_sections);
-        if (duplicates.length > 0) {
-          const message = `規格表有重複分類：${duplicates
-            .map((d) => `「${d.category}」出現 ${d.count} 次`)
-            .join("、")}`;
-          allWarnings.push({ product_line: pl.name, product_name: modelName, message });
+        // One warning per repeated category, so each is its own row in
+        // sync_warnings and resolves on its own.
+        for (const d of findDuplicateSections(sheetData.spec_sections)) {
+          const message = `規格表有重複分類：「${d.category}」出現 ${d.count} 次`;
+          allWarnings.push({ product_line: pl.name, product_name: modelName, message, kind: "duplicate_section", key: d.category });
           (lineResult.warnings ??= []).push(`${modelName}: ${message}`);
         }
 
@@ -295,7 +295,7 @@ export async function POST(request: Request) {
         // parser drops it — the datasheet just lacks it, with no error.
         for (const u of sheetData.unlabeled_rows) {
           const message = `第 ${u.row} 列 A 欄沒有標籤（合併儲存格的下面幾列也算），這格沒有同步：「${u.preview}」`;
-          allWarnings.push({ product_line: pl.name, product_name: modelName, message });
+          allWarnings.push({ product_line: pl.name, product_name: modelName, message, kind: "unlabeled_row", key: String(u.row) });
           (lineResult.warnings ??= []).push(`${modelName}: ${message}`);
         }
 
@@ -611,6 +611,19 @@ export async function POST(request: Request) {
         ...allWarnings.splice(warningsStart).sort((a, b) => byOrder(a.product_name, b.product_name)),
       );
       lineResult.warnings?.sort((a, b) => byOrder(a.split(":")[0], b.split(":")[0]));
+
+      // Record what this read found, and resolve what it no longer finds.
+      // Only after a successful read: a sheet that failed to load proves
+      // nothing about whether a problem was fixed.
+      const stored = await reconcileSyncWarnings(supabase, {
+        productLine: pl.name,
+        readModels: modelNames,
+        wholeLine: !filterModel,
+        found: allWarnings.slice(warningsStart),
+      });
+      if (!stored.ok) {
+        lineResult.errors.push("「請檢查 Sheet」警告沒有存進資料庫 — 健康檢查頁會少這條線的資料");
+      }
 
       fullLineRead = true;
     } catch (err) {
