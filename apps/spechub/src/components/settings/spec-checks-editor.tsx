@@ -37,8 +37,9 @@ const MODE_LABEL: Record<Rule["match_mode"], string> = {
 
 /**
  * Settings → 規格寫法與必填. Each change saves on its own (add, switch,
- * delete); only the two add forms hold typed text, so only they count as
- * unsaved. Findings update on the line's next sync or 立即檢查.
+ * edit, delete). The two add forms and a rule open for editing hold typed
+ * text, so they count as unsaved. Findings update on the line's next sync
+ * or 立即檢查.
  */
 export function SpecChecksEditor() {
   const [rules, setRules] = useState<Rule[]>([]);
@@ -58,7 +59,24 @@ export function SpecChecksEditor() {
   const [qLabel, setQLabel] = useState("");
   const [qNote, setQNote] = useState("");
 
-  useUnsavedChanges([rPattern, rReplacement, rNote, qCategory, qLabel, qNote].some((v) => v.trim() !== ""));
+  // One rule open for editing at a time; its draft lives here until saved.
+  const [editId, setEditId] = useState<number | null>(null);
+  const [ePattern, setEPattern] = useState("");
+  const [eReplacement, setEReplacement] = useState("");
+  const [eMode, setEMode] = useState<Rule["match_mode"]>("word");
+  const [eNote, setENote] = useState("");
+
+  const editing = editId === null ? undefined : rules.find((r) => r.id === editId);
+  const editDirty =
+    !!editing &&
+    (ePattern !== editing.pattern ||
+      eReplacement !== editing.replacement ||
+      eMode !== editing.match_mode ||
+      eNote !== (editing.note ?? ""));
+
+  useUnsavedChanges(
+    [rPattern, rReplacement, rNote, qCategory, qLabel, qNote].some((v) => v.trim() !== "") || editDirty,
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -123,6 +141,31 @@ export function SpecChecksEditor() {
     }
   }
 
+  function startEdit(r: Rule) {
+    setEditId(r.id);
+    setEPattern(r.pattern);
+    setEReplacement(r.replacement);
+    setEMode(r.match_mode);
+    setENote(r.note ?? "");
+    setConfirmDelete(null);
+  }
+
+  async function saveEdit() {
+    if (editId === null) return;
+    const ok = await send("PATCH", {
+      type: "rule",
+      id: editId,
+      pattern: ePattern,
+      replacement: eReplacement,
+      match_mode: eMode,
+      note: eNote,
+    });
+    if (ok) {
+      setEditId(null);
+      toast.success("已更新寫法規則");
+    }
+  }
+
   async function remove(type: "rule" | "required", id: number) {
     const key = `${type}-${id}`;
     if (confirmDelete !== key) {
@@ -177,7 +220,56 @@ export function SpecChecksEditor() {
                   </td>
                 </tr>
               ) : (
-                rules.map((r) => (
+                rules.map((r) =>
+                  editId === r.id ? (
+                    <tr key={r.id} className="border-t bg-amber-50/40">
+                      <td className="px-3 py-2">
+                        <input
+                          className={`${input} w-32 font-mono`}
+                          aria-label="錯誤寫法"
+                          value={ePattern}
+                          onChange={(e) => setEPattern(e.target.value)}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          className={`${input} w-32 font-mono`}
+                          aria-label="正確寫法"
+                          value={eReplacement}
+                          onChange={(e) => setEReplacement(e.target.value)}
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <select
+                          className={input}
+                          aria-label="比對方式"
+                          value={eMode}
+                          onChange={(e) => setEMode(e.target.value as Rule["match_mode"])}
+                        >
+                          <option value="word">{MODE_LABEL.word}</option>
+                          <option value="text">{MODE_LABEL.text}</option>
+                        </select>
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          className={`${input} w-full`}
+                          aria-label="說明"
+                          placeholder="（選填）"
+                          value={eNote}
+                          onChange={(e) => setENote(e.target.value)}
+                        />
+                      </td>
+                      <td />
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        <Button size="sm" disabled={busy || !ePattern.trim() || !editDirty} onClick={() => void saveEdit()}>
+                          儲存
+                        </Button>
+                        <Button variant="ghost" size="sm" disabled={busy} onClick={() => setEditId(null)}>
+                          取消
+                        </Button>
+                      </td>
+                    </tr>
+                  ) : (
                   <tr key={r.id} className={`border-t ${r.enabled ? "" : "text-muted-foreground"}`}>
                     <td className="px-3 py-2 font-mono whitespace-pre">{r.pattern}</td>
                     <td className="px-3 py-2 font-mono whitespace-pre">{r.replacement}</td>
@@ -192,13 +284,17 @@ export function SpecChecksEditor() {
                         onChange={(e) => void send("PATCH", { type: "rule", id: r.id, enabled: e.target.checked })}
                       />
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                      <Button variant="ghost" size="sm" disabled={busy || editDirty} onClick={() => startEdit(r)}>
+                        編輯
+                      </Button>
                       <Button variant="ghost" size="sm" disabled={busy} onClick={() => void remove("rule", r.id)}>
                         {confirmDelete === `rule-${r.id}` ? "確定刪除？" : "刪除"}
                       </Button>
                     </td>
                   </tr>
-                ))
+                  ),
+                )
               )}
               <tr className="border-t bg-muted/20">
                 <td className="px-3 py-2">
