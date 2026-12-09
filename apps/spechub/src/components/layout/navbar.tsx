@@ -65,7 +65,7 @@ export function Navbar({ user, healthCount = 0 }: NavbarProps) {
               <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
                 <path d="M2.5 10h3l2-4.5 3.5 9 2-4.5h4.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              規格表健康檢查
+              規格表健檢
               {healthCount > 0 && (
                 <span
                   className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-amber-700 tabular-nums"

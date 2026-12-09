@@ -23,7 +23,7 @@ export default async function HealthPage() {
 
   return (
     <div className="mx-auto max-w-[1100px] px-6 py-8">
-      <h1 className="font-heading text-2xl font-extrabold tracking-tight">規格表健康檢查</h1>
+      <h1 className="font-heading text-2xl font-extrabold tracking-tight">規格表健檢</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         排程有沒有照常跑、規格表有沒有要 PM 補的地方。每次同步或按「立即檢查」後更新。
       </p>
