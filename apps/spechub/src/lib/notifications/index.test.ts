@@ -37,3 +37,14 @@ describe("formatPlainText", () => {
     expect(text).toContain("• ECW536 — 1 spec modified");
   });
 });
+
+describe("formatPlainText — unlabeled row warning", () => {
+  it("names the line, model, row and value", () => {
+    const text = formatPlainText([], [{
+      product_line: "Cloud Switch",
+      product_name: "ECS5828P",
+      message: "第 50 列 A 欄沒有標籤（合併儲存格的下面幾列也算），這格沒有同步：「FCC / IC / CE EMC / UL / VCCI」",
+    }]);
+    expect(text).toContain("Cloud Switch / ECS5828P — 第 50 列 A 欄沒有標籤");
+  });
+});

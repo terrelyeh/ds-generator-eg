@@ -47,6 +47,17 @@ export interface SheetProduct {
    *  back to the product line's own footnote. */
   spec_notes: string;
   spec_sections: SheetSpecSection[];
+  /** Detail Specs rows where column A is empty but this model has a value.
+   *  The parser can't place a value without a label, so it skips the row —
+   *  sync reports these as warnings. See findUnlabeledValueRows. */
+  unlabeled_rows: UnlabeledValueRow[];
+}
+
+export interface UnlabeledValueRow {
+  /** 1-based sheet row number, as the PM sees it. */
+  row: number;
+  /** The model's cell, shortened for a notification. */
+  preview: string;
 }
 
 export interface SheetMetadata {
@@ -240,19 +251,51 @@ function isRowOnlyLabel(row: unknown[] | undefined, maxCol = Infinity): boolean 
   return true;
 }
 
+/** Index of the first row after "Technical Specifications" (0 if absent). */
+function specStartRow(rows: unknown[][]): number {
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i]?.[0] ?? "").trim() === "Technical Specifications") return i + 1;
+  }
+  return 0;
+}
+
+/**
+ * Spec rows where column A is empty but this model's cell has a value.
+ *
+ * parseSpecSections needs a label for every value, so it skips these rows
+ * without a trace. On 2026-12-09 ECS5828P's certifications sat in such a row
+ * under the "Compliance" header: sync succeeded, the datasheet had no
+ * Compliance, and nobody could tell why. "-" is not a value (it means "not
+ * applicable"), matching parseSpecSections.
+ *
+ * A merged label cell counts as empty below its first row — the API returns
+ * the text only in the top cell. Cloud PDU and Station AP list several
+ * Physical Interfaces that way, and those values are dropped too.
+ */
+export function findUnlabeledValueRows(rows: unknown[][], colIdx: number): UnlabeledValueRow[] {
+  const found: UnlabeledValueRow[] = [];
+  // Start below the header band. Not every sheet has a "Technical
+  // Specifications" row (Broadband EOC says "Technical/Hardware
+  // Specifications"), and above "Model #" sits an unlabeled family row
+  // ("", "Outdoor", …) that is not a spec.
+  const modelRow = findRowByLabel(rows, "Model #");
+  const start = Math.max(specStartRow(rows), modelRow === null ? 0 : modelRow + 1);
+  for (let i = start; i < rows.length; i++) {
+    if (String(rows[i]?.[0] ?? "").trim()) continue;
+    const value = getCell(rows[i], colIdx);
+    if (!value || value === "-") continue;
+    const flat = value.replace(/\s*\n\s*/g, " / ").trim();
+    found.push({ row: i + 1, preview: flat.length > 40 ? `${flat.slice(0, 40)}…` : flat });
+  }
+  return found;
+}
+
 function parseSpecSections(rows: unknown[][], colIdx: number): SheetSpecSection[] {
   const sections: SheetSpecSection[] = [];
   let currentCategory: string | null = null;
   let currentItems: SheetSpecItem[] = [];
 
-  // Find where "Technical Specifications" starts
-  let startRow = 0;
-  for (let i = 0; i < rows.length; i++) {
-    if (String(rows[i]?.[0] ?? "").trim() === "Technical Specifications") {
-      startRow = i + 1;
-      break;
-    }
-  }
+  const startRow = specStartRow(rows);
 
   // Cloud Camera sheet has extra columns past the last model (e.g. Chinese
   // translation column at index 14). Bound category detection to columns
@@ -561,6 +604,7 @@ export async function loadProductFromSheets(
 
   // Parse specs
   const spec_sections = parseSpecSections(detailRows, detailCol);
+  const unlabeled_rows = findUnlabeledValueRows(detailRows, detailCol);
 
   // Parse overview
   let overviewData = { full_name: "", headline: "", overview: "", features: [] as string[], status: "active", ds_features: null as import("./sheets-extra").SeriesFeatureGroup[] | null, spec_notes: "" };
@@ -579,6 +623,7 @@ export async function loadProductFromSheets(
     ds_features: overviewData.ds_features,
     spec_notes: overviewData.spec_notes,
     spec_sections,
+    unlabeled_rows,
   };
 }
 
@@ -674,6 +719,7 @@ export async function loadAllProductsFromSheet(
 
     // Parse specs from cached detail data
     const spec_sections = parseSpecSections(detailRows, col);
+    const unlabeled_rows = findUnlabeledValueRows(detailRows, col);
 
     // Parse overview from cached overview data
     const overviewCol = findModelColumn(overviewRows, modelNum);
@@ -693,6 +739,7 @@ export async function loadAllProductsFromSheet(
       ds_features: overviewData.ds_features,
       spec_notes: overviewData.spec_notes,
       spec_sections,
+      unlabeled_rows,
     });
   }
 

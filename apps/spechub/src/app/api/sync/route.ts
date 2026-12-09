@@ -291,6 +291,14 @@ export async function POST(request: Request) {
           (lineResult.warnings ??= []).push(`${modelName}: ${message}`);
         }
 
+        // A value in a row with no column-A label has nowhere to go, so the
+        // parser drops it — the datasheet just lacks it, with no error.
+        for (const u of sheetData.unlabeled_rows) {
+          const message = `第 ${u.row} 列 A 欄沒有標籤（合併儲存格的下面幾列也算），這格沒有同步：「${u.preview}」`;
+          allWarnings.push({ product_line: pl.name, product_name: modelName, message });
+          (lineResult.warnings ??= []).push(`${modelName}: ${message}`);
+        }
+
         try {
           // Check if product already exists (for deep change detection)
           const { data: existing } = await supabase
