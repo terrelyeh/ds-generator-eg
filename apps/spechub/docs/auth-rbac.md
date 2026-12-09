@@ -43,6 +43,9 @@ Three-layer enforcement:
 | `pm` | Read-only + review workflow (no Ask, no Knowledge) |
 | `viewer` | Read-only + Ask SpecHub (sales / field) |
 
+`health.view`（`/health` 規格表健檢與它的立即檢查）開給**四種角色**——要補 Sheet 的是 PM,他們不一定在
+Telegram 群組裡,也沒有 `sync.run`。立即檢查用 `gateWithRateLimit`（每人每分鐘 6 次）。
+
 Settings hub 用 `roles: ["admin"]` 過濾敏感卡片（API Keys、Ask Welcome、Ask Personas、Users）；Editor 只看到 Glossary + Typography 兩張。Settings 子頁守門用 `requirePagePermission("settings.edit_xxx")` 而非 `adminOnly()`，讓權限矩陣為單一真相來源。
 
 **Sign-in flow** uses PKCE via `@supabase/ssr` browser client. Caveats:

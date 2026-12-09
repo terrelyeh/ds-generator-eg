@@ -598,3 +598,26 @@ Drive `Model Datasheet/_SpecHub Storage 封存 2026-10-13/` 才刪。
 誤判成版面變更 —— 上線前用正式資料對 109 台跑過,只有那四台 ESG 被判定。
 
 **通則:Map / Set 會把重複吃掉。** 拿它來判斷「兩邊一不一樣」時,要另外確認數量和順序。
+
+## 84. Google Sheets 的讀取額度跟正式同步共用（2026-12-09）
+
+本機用同一個服務帳號（`datasheet-sync-723@…`）一口氣掃 15 條線的 Sheet 驗證新規則,撞到
+`Quota exceeded … Read requests per minute per user`。那幾分鐘裡 PM 剛好按了 Sync,**同步靜靜失敗**——
+`product_lines.last_synced_at` 沒動、資料沒進來,PM 以為同步完成了。
+
+- 每條線 `loadAllProductsFromSheet` ≈ 3 次讀取,但 `includeGridData` 的大分頁很重,實際上掃到第 3、4 條就爆
+- 本機腳本要掃多條線:**每條之間至少隔 15–20 秒**,而且先跟使用者確認現在沒人在同步
+- `/api/health/check`（立即檢查）因此一次一條線、每人每分鐘 6 次,額度爆了回 429「等一分鐘再試」
+- 懷疑同步沒生效時,先看 `product_lines.last_synced_at` 有沒有動,再看資料
+
+## 85. A 欄空白的列會被靜默跳過（2026-12-09,已加警告）
+
+`parseSpecSections` 靠 A 欄知道一格是什麼規格,A 欄空白就 `continue`。ECS5828P 的認證填在
+`Compliance` 標題的下一列、A 欄沒字 → 同步成功、PDF 產得出來,就是沒有 Compliance,沒有任何錯誤。
+同樣的事還藏在 L3 Switch 4 台（Compliance）、PDU 與 Station AP（**合併儲存格**:API 只在最上面那格回文字,
+下面幾列的 A 欄是空的）。
+
+- 現在由 `findUnlabeledValueRows()` 找出來,走「請檢查 Sheet」警告 + `sync_warnings` + `/health`
+- **不要**讓 parser 自己「猜」沿用上一列的標籤:Sheet 是唯一來源,同步不替 PM 判斷（跟重複分類同一個原則）
+- 第一版從第 1 列就開始找,把 Broadband EOC 標題列上方的系列名稱列（`"", "Outdoor", …`）當成問題——
+  **掃描起點要過了 `Model #` 那列**。改規則前先用正式資料掃全部線,看誤報

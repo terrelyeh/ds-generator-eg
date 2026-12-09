@@ -29,3 +29,10 @@
    另外 Edge Appliance 的 Environment / System Management / Central Management /
    Compliance 四列目前整列空白 = parser 眼中的分類標題,現在沒事只因下面沒有規格;
    **只填其中幾列時,空格要填 `-`**,否則空白列會變成多出來的一條灰色分類帶。
+6. **規格表健檢上待 PM 補的地方**（2026-12-09 掃描,`/health` 看即時狀態）——A 欄空白的列,
+   值不會進資料庫、datasheet 上就少那一段:
+   - **Cloud L3 Switch** ECS8830F／ECS8854F／ECS6824F／ECS8528F:**A132** 要填
+     `Regulatory Compliance`（Compliance 整段沒印出來,跟 ECS5828P 同一個問題）
+   - **Cloud PDU** 4 台:**A22–A25** 是合併儲存格,Physical Interfaces 只印出第一項
+   - **Station AP** 3 台:**A8–A10** 合併儲存格,第 10 列的 reset 按鈕說明沒印出來
+   - **ECS5828P**:Sheet 已補（A50）、資料庫已有 Compliance,**PDF 還要重產**

@@ -36,8 +36,17 @@ Dashboard 預設只顯示 Active，有 Active/All toggle。
   （`?force=true&line=…`）。產品頁的 Resync 才是一律帶 `force`
 - **規格比對**（`lib/sync/spec-diff.ts` 的 `diffSpecTables()`）:逐項比之外,沒抓到差異時會**依順序比整張表**,
   所以重複分類、分類或列的順序變動都會觸發重寫（pitfall #83）
-- **重複分類警告**（`findDuplicateSections()`）:同一分類出現兩次以上照存,但回應的 `results[].warnings`、
-  Sync 完成的黃色提示、Telegram 報告最上方「⚠️ 請檢查 Sheet」都會列出來
+- **Sheet 問題警告**（`lib/sync/sheet-warnings.ts` 的 `findSheetWarnings()`,同步與 `/api/health/check` 共用）:
+  - `duplicate_section` — 同一分類出現兩次以上（`findDuplicateSections()`）,一個分類一筆
+  - `unlabeled_row` — A 欄空白、但這台的欄位有值（`lib/google/sheets.ts` 的 `findUnlabeledValueRows()`,
+    從 `Model #` 下一列和 `Technical Specifications` 之後較晚的那列開始找;`-` 不算值）。
+    parser 對沒標籤的列 `continue`,所以這種值**從來不會進資料庫**,合併儲存格只有最上面那格有字也一樣
+  - 照存不擋;回應的 `results[].warnings`、Sync 完成的黃色提示、Telegram「⚠️ 請檢查 Sheet」都會列出
+- **`sync_warnings`（migration 00064）怎麼開／關**（`lib/sync/warning-store.ts`,`planWarningReconcile()` 是純函式）:
+  識別是 `(product_name, kind, key)`,key = 分類名或列號。**這次讀到的型號**:找到的開／更新
+  （`first_seen_at` 保留）、沒找到的標 `resolved_at`;**沒讀到的型號不動**（Smart Sync 跳過、`?model=` 的同線其他型號）;
+  整條線都讀過時,Sheet 已經沒有的型號也一併解決。解決後再出現 = 同一列重開。
+  寫入失敗不讓同步失敗,但會在 `lineResult.errors` 多一行。列號移動（上面插了一列）會變成一筆解決＋一筆新開
 - Deep diff 含 status 欄位 — status-only 變更也會觸發 upsert
 - **圖片同步**：即使內容無變更，若 product_image 或 hardware_image 缺失仍會從 Drive 拉取
 - **PNG 自動裁透明邊**（2026-07-23，sharp `.trim()`）：PM 給的去背圖常放在巨大透明畫布上

@@ -1,6 +1,6 @@
 # CLAUDE.md — Product SpecHub (apps/spechub)
 
-> Last updated: 2026-10-28。**本檔只留「改任何東西都可能踩到」的內容**;只有動到特定
+> Last updated: 2026-12-10。**本檔只留「改任何東西都可能踩到」的內容**;只有動到特定
 > 模組才需要的細節在 `docs/` 下,每一段結尾都有指標。
 >
 > Monorepo 拆分完成（Phase 1–5, 2026-06-13 cutover;剩藍圖 §6 登入驗收、repo rename
@@ -118,10 +118,24 @@ Smart Sync(Drive modifiedTime + deep diff)、sync 後觸發 EnGenie re-index、
 locale-aware 圖片雙向同步。另見 [`docs/sync-and-notifications.md`](docs/sync-and-notifications.md)。
 **規格比對在 `lib/sync/spec-diff.ts`**:逐項比之外,還會**依順序比整張表**——用分類名當 Map key
 會把資料庫裡兩個同名分類收成一個,判成「沒變」就永遠不重寫(pitfall #83)。同一分類出現兩次以上
-照存,但會在 Telegram 與 Sync 提示裡列「⚠️ 請檢查 Sheet」。⚠️ **Dashboard 的 Sync 按鈕預設是
+照存,但會在 Telegram 與 Sync 提示裡列「⚠️ 請檢查 Sheet」。
+**Sheet 問題警告**（`lib/sync/sheet-warnings.ts`,同步與 `/health` 的立即檢查共用）目前兩種:重複分類、
+**A 欄空白但型號欄有值的列**（parser 遇到沒標籤的列整列跳過——同步成功、PDF 少一段、零錯誤;
+合併儲存格下面幾列也算）。警告存進 `sync_warnings`,**只有這次真的讀到的型號才會被開／關**,
+Smart Sync 跳過的線一律不動（細節見 docs/datasheet-sync.md）。⚠️ **Dashboard 的 Sync 按鈕預設是
 Smart Sync(不帶 `force`)**,Sheet 沒改過就整條線跳過;強制要從 `Sync ▾` 選 Force full re-sync。
 **改了 sheet 的解析規則也一樣**:部署後資料庫裡還是舊解析的結果,要對受影響的線 Force re-sync、再重產 PDF
 (#131 的 `DS Feature Groups` 就是這樣補的)。
+
+### 規格表健檢（`/health`）
+
+導覽列第一層「規格表健檢」,**所有登入的人**（`health.view` = 四種角色）;徽章是還沒解決的「處」數
+（`lib/health/page-data.ts` 的 `groupOpenWarnings`:同一列多台算一處、同一批型號的連續列合成一處,
+因為 PM 是一個範圍一個範圍改的）。徽章在 `(main)/layout.tsx` 每頁讀一次,失敗回 0 不擋頁面。
+頁面讀 `sync_warnings` + `job_heartbeats`（service role,兩張表都沒開給 authenticated）。
+**立即檢查**（`POST /api/health/check`）讀一條線的 Sheet、只更新 `sync_warnings`,不碰產品資料——
+PM 沒有 `sync.run` 也能確認自己改對了。一次一條線、每人每分鐘 6 次:**Google Sheets 讀取額度跟正式同步
+共用**（pitfall #84）。
 
 ### Datasheet 渲染:PDF / 版面 / 多語言 → [`docs/datasheet-rendering.md`](docs/datasheet-rendering.md)
 
@@ -250,7 +264,8 @@ auth.users → profiles ← email_whitelist.invited_by
   schema 演進權**；documents / ask_workspaces / api_keys 等屬 EnGenie。改共用表前要
   確認 EnGenie 的 ingest 不受影響
 - **migrations 一律放 `packages/db/supabase/migrations/`**，新表要手動加進
-  `database.generated.ts`
+  `database.generated.ts`。**套用用 `supabase db query --linked -f`,不是 `db push`**
+  （原因與驗證方式見根目錄 CLAUDE.md）
 - 兩個最常踩的欄位雷：`versions` 的 UNIQUE 要含 **locale**（pitfall #45）、
   products 的三個 image 欄位是 **`NOT NULL DEFAULT ''`**，清空寫 `""`（pitfall #60）
 
@@ -339,6 +354,8 @@ auth.users → profiles ← email_whitelist.invited_by
 🔴 **翻譯審核流程目前休眠**（2026-08-12 主動關掉,程式全在但沒有任何語系被指定,
 所以每個語系都是一鍵 Confirm）——看到 review 相關程式碼不要以為它在跑;
 ⚠️ **渲染端改動要重產 PDF 才生效**,已產出的 ~90 份仍是舊版。
+**規格表健檢上待 PM 補的地方**（L3 Switch A132、PDU／Station AP 合併儲存格）列在
+[`docs/pending-assets.md`](docs/pending-assets.md) #6;`/health` 頁上看得到即時狀態。
 
 ## Deployment
 
@@ -423,7 +440,8 @@ npm run lint
 > #50（分頁常數）/ #60（NOT NULL 圖片欄位）/ #61（category 精確比對）/ #63（版型 locale prop）/
 > #64（CJK 字型）/ #66（圖片用框不用像素）/ #67（陣列長度對齊）/ #68（CJK_LOCALES）/
 > #71（`/auth/probe`）/ #80（預覽頁的專用版型要一條一條接資料）/ #81（編輯器要接 `useUnsavedChanges`）/
-> #82（Storage 只增不減、Drive 不是完整封存）/ #83（用名稱當 key 的比對看不到重複）,全在 [`docs/common-pitfalls.md`](docs/common-pitfalls.md)。
+> #82（Storage 只增不減、Drive 不是完整封存）/ #83（用名稱當 key 的比對看不到重複）/
+> #84（Sheets 讀取額度跟正式同步共用,別一口氣掃所有線）/ #85（A 欄空白的列會被靜默跳過）,全在 [`docs/common-pitfalls.md`](docs/common-pitfalls.md)。
 > #54–#58（RAG/聊天）在 [apps/engenie/CLAUDE.md](../engenie/CLAUDE.md)。
 
 ## 詳細文件
