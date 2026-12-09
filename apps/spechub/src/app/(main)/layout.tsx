@@ -23,7 +23,7 @@ export default async function MainLayout({
     redirect("/auth/no-access");
   }
 
-  // The navbar's 規格表健康檢查 badge: places in the sheets still to fix.
+  // The navbar's 規格表健檢 badge: places in the sheets still to fix.
   const healthCount = can(user.role, "health.view") ? await loadOpenPlaceCount(createAdminClient()) : 0;
 
   return (
