@@ -79,7 +79,10 @@ export type Permission =
   | "website_check.mark"
   // /health — 規格表健檢: scheduled jobs and sheet problems, plus a
   // read-only 立即檢查 of one line's sheet
-  | "health.view";
+  | "health.view"
+  // Settings → 規格寫法與必填: the style rules and required specs the
+  // health check applies to the sheets
+  | "spec_checks.edit";
 
 const PERMISSIONS: Record<Permission, Role[]> = {
   // Everyone can view product / dashboard / preview
@@ -154,6 +157,9 @@ const PERMISSIONS: Record<Permission, Role[]> = {
   // report goes to. Its 立即檢查 reads one line's sheet and updates the
   // warning list, nothing else, and is rate-limited per user.
   "health.view": ["admin", "editor", "pm", "viewer"],
+  // The rules the health check applies. PMs own the sheets and editors (MKT)
+  // own the wording, so both can change them — same people as the glossary.
+  "spec_checks.edit": ["admin", "editor", "pm"],
   "website_check.view": ["admin", "editor"],
   // Marking says "this PDF may go on the sites" — the call of whoever makes
   // and uploads the PDFs (MKT), same people who can see the check.

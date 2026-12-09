@@ -3,7 +3,8 @@ import { createAdminClient } from "@eg/db/admin";
 import { gateWithRateLimit } from "@eg/auth/session";
 import { loadAllProductsFromSheet } from "@/lib/google/sheets";
 import { groupOpenWarnings, type OpenWarning } from "@/lib/health/page-data";
-import { findSheetWarnings } from "@/lib/sync/sheet-warnings";
+import { findSheetWarnings, isSuggestion, RULE_KINDS, SHEET_KINDS } from "@/lib/sync/sheet-warnings";
+import { loadSpecChecks } from "@/lib/sync/spec-checks";
 import { reconcileSyncWarnings, type FoundWarning } from "@/lib/sync/warning-store";
 
 /**
@@ -57,25 +58,30 @@ export async function POST(request: Request) {
     );
   }
 
+  const checks = await loadSpecChecks(supabase);
   const found: FoundWarning[] = [];
-  for (const [model, sheet] of products) found.push(...findSheetWarnings(line.name, model, sheet));
+  for (const [model, sheet] of products) found.push(...findSheetWarnings(line.name, model, sheet, checks));
 
   const stored = await reconcileSyncWarnings(supabase, {
     productLine: line.name,
     readModels: products.keys(),
     wholeLine: true,
+    checkedKinds: checks ? [...SHEET_KINDS, ...RULE_KINDS] : SHEET_KINDS,
     found,
   });
 
   const now = new Date().toISOString();
   const asOpen: OpenWarning[] = found.map((w) => ({ ...w, first_seen_at: now }));
-  const [group] = groupOpenWarnings(asOpen, [line]);
+  const [group] = groupOpenWarnings(asOpen.filter((w) => !isSuggestion(w.kind)), [line]);
+  const [suggestions] = groupOpenWarnings(asOpen.filter((w) => isSuggestion(w.kind)), [line]);
 
   return NextResponse.json({
     line: line.name,
     models: products.size,
     places: group?.items.length ?? 0,
     items: group?.items ?? [],
+    suggestions: suggestions?.items.length ?? 0,
+    rulesChecked: checks !== null,
     // The check itself worked even if the list could not be updated; the
     // page says so instead of pretending the list is current.
     stored: stored.ok,

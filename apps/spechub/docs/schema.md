@@ -93,6 +93,10 @@ hardware_image（此欄 nullable，清空用 `null` 才對）, qr_label, qr_url,
   `kind` = `duplicate_section`（key 是分類名）／`unlabeled_row`（key 是列號）,`message` 是 Telegram 上那一行,
   `first_seen_at` / `last_seen_at` / `resolved_at`（null = 未解決,有 partial index）。解決不刪,再出現就重開同一列。
   RLS 開、沒有 policy,只有 service role 讀寫（`/api/sync`、`/api/health/check`、`/health` 頁）
+- `spec_style_rules`（migration `00065`）— 寫法對照表:`pattern` → `replacement`,`match_mode` `word`（整個字、
+  不分大小寫）／`text`（字元、分大小寫,給符號用）,`enabled`。`required_specs` — 每條線必填的 `category`
+  （`label` null = 整個分類）,FK `product_line_id`,`unique nulls not distinct`,**新增預設 `enabled = false`**。
+  兩張都 service role only,設定頁 `/api/spec-checks` 讀寫。`sync_warnings.kind` 同一支 migration 擴成六種
 - `job_heartbeats`（migration `00054`）— 每支排程一列,跑完時覆寫 `last_run_at` / `ok` / `detail`;
   每日健康檢查和 `/health` 的「排程工作」讀它。service role only
 - `profiles` — role TEXT CHECK (admin/editor/pm/viewer)；

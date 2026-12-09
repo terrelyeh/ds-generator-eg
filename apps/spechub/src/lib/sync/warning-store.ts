@@ -10,12 +10,22 @@
  * sheet says nothing about whether a problem was fixed. When the whole line
  * was read, open warnings for models the sheet no longer lists resolve too:
  * the column is gone, and so is the problem.
+ *
+ * And only the KINDS the run checked: when the Settings rules failed to load,
+ * sync still checks the sheet itself but must not resolve style or
+ * missing-required warnings it never looked for.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logIfDbError } from "@eg/db/errors";
 import type { SyncWarning } from "@/lib/notifications";
 
-export type StoredWarningKind = "duplicate_section" | "unlabeled_row";
+export type StoredWarningKind =
+  | "duplicate_section"
+  | "unlabeled_row"
+  | "hidden_column"
+  | "hidden_row"
+  | "missing_required"
+  | "style";
 
 /** A warning sync found, with what makes it the same problem next time. */
 export interface FoundWarning extends SyncWarning {
@@ -57,17 +67,21 @@ export function planWarningReconcile(input: {
   readModels: Iterable<string>;
   /** True when the whole line was read, not just one `?model=`. */
   wholeLine: boolean;
+  /** The kinds this run looked for. Open rows of other kinds are left alone. */
+  checkedKinds: Iterable<StoredWarningKind>;
   found: FoundWarning[];
   /** Open rows for this line, as loaded before the run's writes. */
   open: OpenWarningRow[];
   now: string;
 }): ReconcilePlan {
   const read = new Set(input.readModels);
+  const checked = new Set<string>(input.checkedKinds);
   const openByIdentity = new Map(input.open.map((r) => [identity(r), r]));
 
   const upserts: WarningUpsert[] = [];
   const seen = new Set<string>();
   for (const w of input.found) {
+    if (!checked.has(w.kind)) continue; // found but not part of this run's scope
     const id = identity(w);
     if (seen.has(id)) continue; // the same problem reported twice in one run
     seen.add(id);
@@ -86,6 +100,7 @@ export function planWarningReconcile(input: {
   }
 
   const resolveIds = input.open
+    .filter((r) => checked.has(r.kind))
     .filter((r) => !seen.has(identity(r)))
     .filter((r) => read.has(r.product_name) || input.wholeLine)
     .map((r) => r.id);
@@ -100,7 +115,13 @@ export function planWarningReconcile(input: {
  */
 export async function reconcileSyncWarnings(
   supabase: SupabaseClient,
-  args: { productLine: string; readModels: Iterable<string>; wholeLine: boolean; found: FoundWarning[] },
+  args: {
+    productLine: string;
+    readModels: Iterable<string>;
+    wholeLine: boolean;
+    checkedKinds: Iterable<StoredWarningKind>;
+    found: FoundWarning[];
+  },
 ): Promise<{ ok: boolean; opened: number; resolved: number }> {
   try {
     const openRes = await supabase

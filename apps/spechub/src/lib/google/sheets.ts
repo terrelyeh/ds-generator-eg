@@ -51,6 +51,31 @@ export interface SheetProduct {
    *  The parser can't place a value without a label, so it skips the row —
    *  sync reports these as warnings. See findUnlabeledValueRows. */
   unlabeled_rows: UnlabeledValueRow[];
+  /** Hidden columns/rows whose content still reaches this model's datasheet.
+   *  Sync reads hidden cells like any other, so a hidden half-written model
+   *  publishes while the person checking the sheet can't see it. See
+   *  findHiddenCells. */
+  hidden: HiddenCell[];
+}
+
+export interface HiddenCell {
+  /** Which tab: Detail Specs, or the overview tab (headline, features…). */
+  tab: "detail" | "overview";
+  /** The tab's name as the PM sees it. */
+  tabTitle: string;
+  kind: "column" | "row";
+  /** Column letter ("AE") or 1-based row number ("113"). */
+  ref: string;
+  /** The row's column-A label, or "" for a column. */
+  label: string;
+}
+
+/** A tab's cells plus which columns/rows are hidden (0-based). */
+export interface TabGrid {
+  title: string;
+  rows: unknown[][];
+  hiddenCols: Set<number>;
+  hiddenRows: Set<number>;
 }
 
 export interface UnlabeledValueRow {
@@ -145,21 +170,37 @@ async function fetchTabRowsFiltered(
   sheets: ReturnType<typeof google.sheets>,
   spreadsheetId: string,
   tabName: string,
-): Promise<unknown[][]> {
+): Promise<TabGrid> {
   const res = await sheets.spreadsheets.get({
     spreadsheetId,
     ranges: [`'${tabName}'`],
     includeGridData: true,
-    // Keep response size small: only formatting fields we actually use
+    // Keep response size small: only formatting fields we actually use.
+    // The hidden flags ride on the same request — no extra read quota.
     fields:
-      "sheets(data(rowData(values(formattedValue,userEnteredValue,effectiveFormat.textFormat.strikethrough,textFormatRuns))))",
+      "sheets(data(rowData(values(formattedValue,userEnteredValue,effectiveFormat.textFormat.strikethrough,textFormatRuns)),columnMetadata(hiddenByUser),rowMetadata(hiddenByUser,hiddenByFilter)))",
   });
 
-  const rowData = res.data.sheets?.[0]?.data?.[0]?.rowData ?? [];
-  return rowData.map((row) => {
-    const cells = row.values ?? [];
-    return cells.map((c) => cellToCleanValue(c as SheetCell));
+  const data = res.data.sheets?.[0]?.data?.[0];
+  const rowData = data?.rowData ?? [];
+  const hiddenCols = new Set<number>();
+  (data?.columnMetadata ?? []).forEach((c, i) => {
+    if (c.hiddenByUser) hiddenCols.add(i);
   });
+  // A filter hides rows just as well as the menu does.
+  const hiddenRows = new Set<number>();
+  (data?.rowMetadata ?? []).forEach((r, i) => {
+    if (r.hiddenByUser || r.hiddenByFilter) hiddenRows.add(i);
+  });
+  return {
+    title: tabName,
+    rows: rowData.map((row) => {
+      const cells = row.values ?? [];
+      return cells.map((c) => cellToCleanValue(c as SheetCell));
+    }),
+    hiddenCols,
+    hiddenRows,
+  };
 }
 
 /**
@@ -286,6 +327,85 @@ export function findUnlabeledValueRows(rows: unknown[][], colIdx: number): Unlab
     if (!value || value === "-") continue;
     const flat = value.replace(/\s*\n\s*/g, " / ").trim();
     found.push({ row: i + 1, preview: flat.length > 40 ? `${flat.slice(0, 40)}…` : flat });
+  }
+  return found;
+}
+
+/** "A", "Z", "AA", "AE" for 0-based column indexes. */
+export function columnLetter(idx: number): string {
+  let s = "";
+  for (let n = idx + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+}
+
+/** The overview-tab rows parseOverviewData actually reads. */
+function isOverviewReadLabel(label: string): boolean {
+  const l = label.trim();
+  if (!l) return false;
+  return (
+    l === "Model Name" ||
+    l === "Model Description" ||
+    l.includes("Headline") ||
+    l.toLowerCase() === "status" ||
+    l.includes("Overview") ||
+    l.includes("Key Feature") ||
+    l === "DS Feature Groups" ||
+    l === "Spec Footnote"
+  );
+}
+
+/** True when a column's header band (rows above and including `toRow`) says EOL. */
+function isEolColumn(rows: unknown[][], col: number, toRow: number): boolean {
+  for (let r = 0; r <= toRow && r < rows.length; r++) {
+    if (/\bEOL\b/i.test(getCell(rows[r], col))) return true;
+  }
+  return false;
+}
+
+/**
+ * Hidden columns/rows that still reach this model's datasheet.
+ *
+ * Only what prints counts: the model's own column (unless its header says
+ * EOL), and a hidden row with a label and a real value for this model ("-"
+ * prints nothing). In the overview tab only the rows parseOverviewData reads.
+ * A hidden category header alone is not reported — its rows are, and a
+ * section with every row hidden reports every row.
+ *
+ * Comparison tabs are deliberately not here: loadComparison and
+ * loadCloudComparison SKIP hidden columns — hiding is how a PM keeps a model
+ * out of the comparison table — so a hidden column there is not a problem.
+ */
+export function findHiddenCells(
+  detail: TabGrid,
+  detailCol: number,
+  overview: TabGrid | null,
+  overviewCol: number | null,
+): HiddenCell[] {
+  const found: HiddenCell[] = [];
+
+  const modelRow = findRowByLabel(detail.rows, "Model #");
+  if (detail.hiddenCols.has(detailCol) && !isEolColumn(detail.rows, detailCol, modelRow ?? 5)) {
+    found.push({ tab: "detail", tabTitle: detail.title, kind: "column", ref: columnLetter(detailCol), label: "" });
+  }
+  const start = Math.max(specStartRow(detail.rows), modelRow === null ? 0 : modelRow + 1);
+  for (const i of [...detail.hiddenRows].sort((a, b) => a - b)) {
+    if (i < start) continue;
+    const label = String(detail.rows[i]?.[0] ?? "").trim();
+    const value = getCell(detail.rows[i], detailCol);
+    if (!label || !value || value === "-") continue;
+    found.push({ tab: "detail", tabTitle: detail.title, kind: "row", ref: String(i + 1), label });
+  }
+
+  if (overview && overviewCol !== null) {
+    const ovModelRow = findRowByLabel(overview.rows, "Model #") ?? findRowByLabel(overview.rows, "Model Number");
+    if (overview.hiddenCols.has(overviewCol) && !isEolColumn(overview.rows, overviewCol, ovModelRow ?? 5)) {
+      found.push({ tab: "overview", tabTitle: overview.title, kind: "column", ref: columnLetter(overviewCol), label: "" });
+    }
+    for (const i of [...overview.hiddenRows].sort((a, b) => a - b)) {
+      const label = String(overview.rows[i]?.[0] ?? "").trim();
+      if (!isOverviewReadLabel(label) || !getCell(overview.rows[i], overviewCol)) continue;
+      found.push({ tab: "overview", tabTitle: overview.title, kind: "row", ref: String(i + 1), label });
+    }
   }
   return found;
 }
@@ -533,7 +653,7 @@ export async function listModelsFromSheet(
   );
   const sheetName = targetSheet?.properties?.title ?? "Detail Specs";
 
-  const rows = await fetchTabRowsFiltered(sheets, sheetId, sheetName);
+  const { rows } = await fetchTabRowsFiltered(sheets, sheetId, sheetName);
   if (rows.length < 2) return [];
 
   // Find "Model #" row and "Model Name" row
@@ -586,10 +706,12 @@ export async function loadProductFromSheets(
 
   // Fetch both tabs in parallel. Using the strikethrough-filtering helper
   // so deprecated text ruled out by the PM doesn't leak into the PDF.
-  const [detailRows, overviewRows] = await Promise.all([
+  const [detail, overview] = await Promise.all([
     fetchTabRowsFiltered(sheets, sheetId, detailName),
     fetchTabRowsFiltered(sheets, sheetId, overviewName),
   ]);
+  const detailRows = detail.rows;
+  const overviewRows = overview.rows;
 
   // Find model column in detail tab
   const detailCol = findModelColumn(detailRows, modelNumber);
@@ -624,6 +746,7 @@ export async function loadProductFromSheets(
     spec_notes: overviewData.spec_notes,
     spec_sections,
     unlabeled_rows,
+    hidden: findHiddenCells(detail, detailCol, overview, overviewCol),
   };
 }
 
@@ -658,10 +781,12 @@ export async function loadAllProductsFromSheet(
 
   // 2 API calls: fetch both tabs in parallel. Strikethrough-filtering
   // helper ensures PM-deprecated text never reaches the PDF.
-  const [detailRows, overviewRows] = await Promise.all([
+  const [detail, overview] = await Promise.all([
     fetchTabRowsFiltered(sheets, sheetId, detailName),
     fetchTabRowsFiltered(sheets, sheetId, overviewName),
   ]);
+  const detailRows = detail.rows;
+  const overviewRows = overview.rows;
 
   // Find "Model #" row to enumerate all model columns
   const numRowIdx = findRowByLabel(detailRows, "Model #") ?? 2;
@@ -740,6 +865,7 @@ export async function loadAllProductsFromSheet(
       spec_notes: overviewData.spec_notes,
       spec_sections,
       unlabeled_rows,
+      hidden: findHiddenCells(detail, col, overview, overviewCol),
     });
   }
 

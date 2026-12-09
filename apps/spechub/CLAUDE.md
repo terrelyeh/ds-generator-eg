@@ -119,9 +119,12 @@ locale-aware 圖片雙向同步。另見 [`docs/sync-and-notifications.md`](docs
 **規格比對在 `lib/sync/spec-diff.ts`**:逐項比之外,還會**依順序比整張表**——用分類名當 Map key
 會把資料庫裡兩個同名分類收成一個,判成「沒變」就永遠不重寫(pitfall #83)。同一分類出現兩次以上
 照存,但會在 Telegram 與 Sync 提示裡列「⚠️ 請檢查 Sheet」。
-**Sheet 問題警告**（`lib/sync/sheet-warnings.ts`,同步與 `/health` 的立即檢查共用）目前兩種:重複分類、
+**Sheet 問題警告**（`lib/sync/sheet-warnings.ts`,同步與 `/health` 的立即檢查共用）:重複分類、
 **A 欄空白但型號欄有值的列**（parser 遇到沒標籤的列整列跳過——同步成功、PDF 少一段、零錯誤;
-合併儲存格下面幾列也算）。警告存進 `sync_warnings`,**只有這次真的讀到的型號才會被開／關**,
+合併儲存格下面幾列也算）、**被隱藏的欄／列**（同步照讀、照印,只是檢查的人看不到）、
+**缺必填規格**、**寫法不符對照表**（後兩種規則在設定頁,migration 00065;寫法是「建議」,
+不進徽章／Telegram／Sync 提示）。⚠️ **Comparison／Cloud Comparison 的隱藏欄不算問題**:
+`loadComparison` 刻意跳過隱藏欄,那是 PM 把型號排除在比較表外的方法。警告存進 `sync_warnings`,**只有這次真的讀到的型號才會被開／關**,
 Smart Sync 跳過的線一律不動（細節見 docs/datasheet-sync.md）。⚠️ **Dashboard 的 Sync 按鈕預設是
 Smart Sync(不帶 `force`)**,Sheet 沒改過就整條線跳過;強制要從 `Sync ▾` 選 Force full re-sync。
 **改了 sheet 的解析規則也一樣**:部署後資料庫裡還是舊解析的結果,要對受影響的線 Force re-sync、再重產 PDF
@@ -133,6 +136,8 @@ Smart Sync(不帶 `force`)**,Sheet 沒改過就整條線跳過;強制要從 `Syn
 （`lib/health/page-data.ts` 的 `groupOpenWarnings`:同一列多台算一處、同一批型號的連續列合成一處,
 因為 PM 是一個範圍一個範圍改的）。徽章在 `(main)/layout.tsx` 每頁讀一次,失敗回 0 不擋頁面。
 頁面讀 `sync_warnings` + `job_heartbeats`（service role,兩張表都沒開給 authenticated）。
+規則（`spec_style_rules`、`required_specs`）在 `/settings/spec-checks`（`spec_checks.edit` = admin/editor/pm）,
+每次同步讀一次;**讀不到就跳過規則類、也不 reconcile 它們**（`checkedKinds`）,否則會把開著的全標成已解決。
 **立即檢查**（`POST /api/health/check`）讀一條線的 Sheet、只更新 `sync_warnings`,不碰產品資料——
 PM 沒有 `sync.run` 也能確認自己改對了。一次一條線、每人每分鐘 6 次:**Google Sheets 讀取額度跟正式同步
 共用**（pitfall #84）。

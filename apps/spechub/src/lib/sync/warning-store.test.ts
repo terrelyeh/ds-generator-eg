@@ -19,7 +19,8 @@ const open = (id: number, product_name: string, row: number): OpenWarningRow => 
   first_seen_at: EARLIER,
 });
 
-const base = { productLine: "Cloud L3 Switch", wholeLine: true, now: NOW };
+const ALL_KINDS = ["duplicate_section", "unlabeled_row", "hidden_column", "hidden_row", "missing_required", "style"] as const;
+const base = { productLine: "Cloud L3 Switch", wholeLine: true, now: NOW, checkedKinds: ALL_KINDS };
 
 describe("planWarningReconcile", () => {
   it("opens a new warning, starting now", () => {
@@ -89,5 +90,28 @@ describe("planWarningReconcile", () => {
       open: [],
     });
     expect(plan.upserts).toHaveLength(1);
+  });
+
+  it("leaves kinds it did not check alone — rules that failed to load resolve nothing", () => {
+    const styleOpen: OpenWarningRow = { id: 9, product_name: "ECS8830F", kind: "style", key: "rule:4", first_seen_at: EARLIER };
+    const plan = planWarningReconcile({
+      ...base,
+      checkedKinds: ["duplicate_section", "unlabeled_row", "hidden_column", "hidden_row"],
+      readModels: ["ECS8830F"],
+      found: [],
+      open: [styleOpen, open(7, "ECS8830F", 132)],
+    });
+    expect(plan.resolveIds).toEqual([7]);
+  });
+
+  it("does not store a found warning of a kind outside the run's scope", () => {
+    const plan = planWarningReconcile({
+      ...base,
+      checkedKinds: ["unlabeled_row"],
+      readModels: ["ECS8830F"],
+      found: [{ ...unlabeled("ECS8830F", 132), kind: "style", key: "rule:1" }],
+      open: [],
+    });
+    expect(plan.upserts).toEqual([]);
   });
 });

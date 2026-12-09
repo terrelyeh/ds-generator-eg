@@ -1278,6 +1278,50 @@ export type Database = {
         }
         Relationships: []
       }
+      required_specs: {
+        Row: {
+          category: string
+          created_at: string
+          enabled: boolean
+          id: number
+          label: string | null
+          note: string | null
+          product_line_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          enabled?: boolean
+          id?: never
+          label?: string | null
+          note?: string | null
+          product_line_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          enabled?: boolean
+          id?: never
+          label?: string | null
+          note?: string | null
+          product_line_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "required_specs_product_line_id_fkey"
+            columns: ["product_line_id"]
+            isOneToOne: false
+            referencedRelation: "product_lines"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       revision_logs: {
         Row: {
           action: string | null
@@ -1465,6 +1509,42 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      spec_style_rules: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          id: number
+          match_mode: string
+          note: string | null
+          pattern: string
+          replacement: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          id?: never
+          match_mode?: string
+          note?: string | null
+          pattern: string
+          replacement: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          id?: never
+          match_mode?: string
+          note?: string | null
+          pattern?: string
+          replacement?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
       }
       sync_warnings: {
         Row: {
