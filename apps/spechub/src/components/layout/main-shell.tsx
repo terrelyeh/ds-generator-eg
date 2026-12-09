@@ -22,14 +22,16 @@ interface MainShellProps {
     avatarUrl: string | null;
     role: Role;
   } | null;
+  /** Open places on /health, for the navbar badge. */
+  healthCount?: number;
 }
 
-export function MainShell({ children, user }: MainShellProps) {
+export function MainShell({ children, user, healthCount = 0 }: MainShellProps) {
   const showAsk = can(user?.role, "ask.use");
 
   return (
     <div className="flex min-h-full flex-col">
-      <Navbar user={user} />
+      <Navbar user={user} healthCount={healthCount} />
       <main className="flex-1">{children}</main>
       <footer className="border-t">
         <div className="mx-auto max-w-[1400px] px-6 py-4 text-center text-xs text-muted-foreground">

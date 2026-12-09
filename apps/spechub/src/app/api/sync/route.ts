@@ -27,7 +27,8 @@ import {
 import type { ChangeEntry } from "@/lib/notifications";
 import { reconcileSyncWarnings, type FoundWarning } from "@/lib/sync/warning-store";
 import type { SheetSpecSection } from "@/lib/google/sheets";
-import { diffSpecTables, findDuplicateSections } from "@/lib/sync/spec-diff";
+import { diffSpecTables } from "@/lib/sync/spec-diff";
+import { findSheetWarnings } from "@/lib/sync/sheet-warnings";
 import type { ProductLine } from "@eg/db/types";
 
 // Hobby plan limit: 60s. Pro plan: up to 300s. Setting to plan-safe 60s.
@@ -283,20 +284,9 @@ export async function POST(request: Request) {
       ): Promise<void> => {
         // A section printed twice is a sheet mistake sync can't judge — the
         // sheet is the source of truth — so it stores it and says so.
-        // One warning per repeated category, so each is its own row in
-        // sync_warnings and resolves on its own.
-        for (const d of findDuplicateSections(sheetData.spec_sections)) {
-          const message = `規格表有重複分類：「${d.category}」出現 ${d.count} 次`;
-          allWarnings.push({ product_line: pl.name, product_name: modelName, message, kind: "duplicate_section", key: d.category });
-          (lineResult.warnings ??= []).push(`${modelName}: ${message}`);
-        }
-
-        // A value in a row with no column-A label has nowhere to go, so the
-        // parser drops it — the datasheet just lacks it, with no error.
-        for (const u of sheetData.unlabeled_rows) {
-          const message = `第 ${u.row} 列 A 欄沒有標籤（合併儲存格的下面幾列也算），這格沒有同步：「${u.preview}」`;
-          allWarnings.push({ product_line: pl.name, product_name: modelName, message, kind: "unlabeled_row", key: String(u.row) });
-          (lineResult.warnings ??= []).push(`${modelName}: ${message}`);
+        for (const w of findSheetWarnings(pl.name, modelName, sheetData)) {
+          allWarnings.push(w);
+          (lineResult.warnings ??= []).push(`${modelName}: ${w.message}`);
         }
 
         try {

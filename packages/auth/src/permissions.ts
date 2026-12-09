@@ -76,7 +76,10 @@ export type Permission =
   // regional website datasheet check — reads the five WordPress sites
   | "website_check.view"
   // marking a language version 可上架 / 不上架, which is what reminders track
-  | "website_check.mark";
+  | "website_check.mark"
+  // /health — 規格表健康檢查: scheduled jobs and sheet problems, plus a
+  // read-only 立即檢查 of one line's sheet
+  | "health.view";
 
 const PERMISSIONS: Record<Permission, Role[]> = {
   // Everyone can view product / dashboard / preview
@@ -146,6 +149,11 @@ const PERMISSIONS: Record<Permission, Role[]> = {
   // internal, and the people who act on the result (MKT) are admin/editor.
   // The person who pushes staging to production doesn't use SpecHub at all —
   // they get a Telegram digest instead, so there is no reason to widen this.
+  // 規格表健康檢查. Everyone: the people who fix what it lists are the PMs who
+  // own the sheets, and not all of them are on the Telegram group the sync
+  // report goes to. Its 立即檢查 reads one line's sheet and updates the
+  // warning list, nothing else, and is rate-limited per user.
+  "health.view": ["admin", "editor", "pm", "viewer"],
   "website_check.view": ["admin", "editor"],
   // Marking says "this PDF may go on the sites" — the call of whoever makes
   // and uploads the PDFs (MKT), same people who can see the check.
