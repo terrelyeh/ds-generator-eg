@@ -65,7 +65,19 @@
   那正是每日同步 504 了好幾天沒人發現的原因。**為什麼不看用量**:Ask 本來就好幾天
   沒人問,用量歸零是常態。⚠️ **沒有東西在看這支健康檢查**,所以它每週一會送一則
   「一切正常」——超過一週沒收到,是它自己停了
-- migrations 在 `packages/db/supabase/migrations/`（supabase CLI 的 link 狀態 `.temp` 也在旁邊，`supabase db push` 從 `packages/db` 跑）
+- migrations 在 `packages/db/supabase/migrations/`（supabase CLI 的 link 狀態 `.temp` 也在旁邊，gitignored——worktree 裡沒有，要從主資料夾複製）
+- **套 migration 用 `supabase db query --linked -f supabase/migrations/<檔名>.sql`（從 `packages/db` 跑），不要用 `supabase db push`**。
+  `db push` 會先比對正式資料庫的 `supabase_migrations.schema_migrations`,而那張表記的是 69 筆
+  **時間戳記版本**（`20260331…`–`20260916060521`）,
+  本機檔案卻是 `00064_…` 這種編號——兩邊對不上,CLI 直接拒絕（`DbPushMissingLocalError`）。
+  9/16 之後的 migration 都是直接執行 SQL 套的,紀錄表裡沒有它們。**不是帳號問題**:這個目錄用的
+  cli-terrel 本來就看得到 DS Generator EG（2026-12-09 用 `sb-who` 確認過）。
+  - 因為沒有紀錄表擋著,**同一份 SQL 可能被跑兩次**——寫 migration 一律用 `if not exists`／
+    `create or replace`,能重複套用（00064 在本機容器連跑兩次驗證過）
+  - 套完自己驗證,例如 `supabase db query --linked "select to_regclass('public.<表>')"`,
+    新表再查 RLS 與 grants（`has_table_privilege('anon', …)`）
+  - **不要跑 `supabase migration repair`** 去讓 `db push` 能用:那是改正式資料庫的紀錄表,
+    為了換一個指令不值得
 - ⚠️ **套 migration 的順序取決於依賴方向,不是編號**：拿掉 DB 依賴的（例如 00048 收掉
   RLS policy）要**先部署程式再套**;新增 DB 依賴的（00050 的 RPC、00051 的
   `match_documents_scoped`）要**先套再部署**。搞反的那一半會是靜默的
