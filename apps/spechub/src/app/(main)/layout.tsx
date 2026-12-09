@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@eg/db/server";
 import { getCurrentUser } from "@eg/auth/session";
+import { createAdminClient } from "@eg/db/admin";
+import { can } from "@eg/auth/permissions";
 import { MainShell } from "@/components/layout/main-shell";
+import { loadOpenPlaceCount } from "@/lib/health/load";
 
 export default async function MainLayout({
   children,
@@ -20,5 +23,12 @@ export default async function MainLayout({
     redirect("/auth/no-access");
   }
 
-  return <MainShell user={user}>{children}</MainShell>;
+  // The navbar's 規格表健康檢查 badge: places in the sheets still to fix.
+  const healthCount = can(user.role, "health.view") ? await loadOpenPlaceCount(createAdminClient()) : 0;
+
+  return (
+    <MainShell user={user} healthCount={healthCount}>
+      {children}
+    </MainShell>
+  );
 }

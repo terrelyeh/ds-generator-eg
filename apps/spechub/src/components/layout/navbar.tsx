@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import Image from "next/image";
 import type { Role } from "@eg/auth/permissions";
 import { can } from "@eg/auth/permissions";
@@ -18,10 +19,15 @@ interface NavbarProps {
     avatarUrl: string | null;
     role: Role;
   } | null;
+  /** Open places to fix on /health; the badge hides at 0. */
+  healthCount?: number;
 }
 
-export function Navbar({ user }: NavbarProps) {
+export function Navbar({ user, healthCount = 0 }: NavbarProps) {
   const role = user?.role;
+  const pathname = usePathname();
+  // Everyone signed in: the PMs who fix the sheets need it most.
+  const showHealth = can(role, "health.view");
   const showSettings = can(role, "settings.view");
   // Tender Datasheets is admin/editor only — sales and PM shouldn't be
   // one click from a half-finished quote that looks like a real datasheet.
@@ -51,6 +57,25 @@ export function Navbar({ user }: NavbarProps) {
           </span>
         </div>
         <div className="ml-auto flex items-center gap-1">
+          {showHealth && (
+            <Link
+              href="/health"
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors hover:text-white hover:bg-white/10 ${pathname === "/health" ? "bg-white/15 text-white" : "text-white/70"}`}
+            >
+              <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+                <path d="M2.5 10h3l2-4.5 3.5 9 2-4.5h4.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              規格表健康檢查
+              {healthCount > 0 && (
+                <span
+                  className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-amber-700 tabular-nums"
+                  aria-label={`${healthCount} 處要檢查`}
+                >
+                  {healthCount}
+                </span>
+              )}
+            </Link>
+          )}
           {showWebsite && (
             <Link
               href="/website"
