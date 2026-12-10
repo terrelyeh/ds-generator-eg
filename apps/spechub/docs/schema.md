@@ -96,7 +96,9 @@ hardware_image（此欄 nullable，清空用 `null` 才對）, qr_label, qr_url,
 - `spec_style_rules`（migration `00065`）— 寫法對照表:`pattern` → `replacement`,`match_mode` `word`（整個字、
   不分大小寫）／`text`（字元、分大小寫,給符號用）,`enabled`。`required_specs` — 每條線必填的 `category`
   （`label` null = 整個分類）,FK `product_line_id`,`unique nulls not distinct`,**新增預設 `enabled = false`**。
-  兩張都 service role only,設定頁 `/api/spec-checks` 讀寫。`sync_warnings.kind` 同一支 migration 擴成六種
+  兩張都 service role only,設定頁 `/api/spec-checks` 讀寫。`sync_warnings.kind` 同一支 migration 擴成六種,
+  migration `00066` 再加 `layout`（整條線層級,存在 `product_name = '@<線名>'`）、`duplicate_model`、
+  `not_in_overview` 共九種
 - `job_heartbeats`（migration `00054`）— 每支排程一列,跑完時覆寫 `last_run_at` / `ok` / `detail`;
   每日健康檢查和 `/health` 的「排程工作」讀它。service role only
 - `profiles` — role TEXT CHECK (admin/editor/pm/viewer)；

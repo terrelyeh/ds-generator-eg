@@ -145,7 +145,11 @@ Smart Sync(不帶 `force`)**,Sheet 沒改過就整條線跳過;強制要從 `Syn
 每次同步讀一次;**讀不到就跳過規則類、也不 reconcile 它們**（`checkedKinds`）,否則會把開著的全標成已解決。
 **立即檢查**（`POST /api/health/check`）讀一條線的 Sheet、只更新 `sync_warnings`,不碰產品資料——
 PM 沒有 `sync.run` 也能確認自己改對了。一次一條線、每人每分鐘 6 次:**Google Sheets 讀取額度跟正式同步
-共用**（pitfall #84）。
+共用**（pitfall #84）。頁面是頁籤（`components/health/health-tabs.tsx`,`?tab=` 用 replaceState 記住）:
+版型／漏印印錯／必填／寫法建議 四類由 `categoryOf(kind)` 分,每類「必須修」在前、`isSuggestion` 的提醒在後;
+另有產品線、排程、最近解決。**加新的警告種類要同時改**:migration 的 kind check、`StoredWarningKind`、
+`SHEET_/RULE_/LAYOUT_KINDS`、`categoryOf`、`groupOpenWarnings` 的 `WarningItem`、`sheet-problems.tsx` 的
+`itemTag`/`ItemBody`/`resolvedLabel`、`line-check-table.tsx` 的 `summarise`（後三處是 exhaustive switch,tsc 會抓）。
 
 ### Datasheet 渲染:PDF / 版面 / 多語言 → [`docs/datasheet-rendering.md`](docs/datasheet-rendering.md)
 
@@ -364,8 +368,9 @@ auth.users → profiles ← email_whitelist.invited_by
 🔴 **翻譯審核流程目前休眠**（2026-08-12 主動關掉,程式全在但沒有任何語系被指定,
 所以每個語系都是一鍵 Confirm）——看到 review 相關程式碼不要以為它在跑;
 ⚠️ **渲染端改動要重產 PDF 才生效**,已產出的 ~90 份仍是舊版。
-**規格表健檢上待 PM 補的地方**（L3 Switch A132、PDU／Station AP 合併儲存格）列在
-[`docs/pending-assets.md`](docs/pending-assets.md) #6;`/health` 頁上看得到即時狀態。
+**規格表健檢上待 PM 補的地方**（🔴 Cloud AI-NVS 版型跑掉、整條線同步失敗中;EOC「Technical Specifications」、
+Station AP「Model #(Number)」、L3 A132 等）列在 [`docs/pending-assets.md`](docs/pending-assets.md) #6;
+`/health` 頁上看得到即時狀態。**Switch 的 Compliance 必填已建好但關著**,TPM 補完資料後在設定頁打開。
 
 ## Deployment
 

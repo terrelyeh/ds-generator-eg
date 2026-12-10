@@ -26,6 +26,9 @@ CLAUDE.md 只留「現在就該做、而且會影響下一個 session 怎麼寫�
 7c. **（可選）Storage 舊版清理多看一層 `Archive/`** — `pruneSupersededPdfs()` 只檢查產 PDF 時寫入的
    `DS_<model>/` 資料夾。PM 把舊版移進裡面的 `Archive/` 時,Drive 其實有備份,但會被當成「沒有」而保留
    （ESG320 v1.5,722 kB）。要清就讓 Drive 檢查多列一層子資料夾。見 pitfall #82
+7d. **Cloud AP 的「LED Indicators」標籤帶零寬空白（`\u200b`）** — 29 台都有,ja / zh-TW 的標籤翻譯也是用
+   帶零寬字元的原文當 key 存的,所以**不能叫 PM 在 Sheet 刪掉**（刪了翻譯就對不上）。要在程式端處理:
+   同步時去掉零寬字元,並一次把既有翻譯的 key 改掉。
 **系統**：
 8. **Auto invite email** — admin 邀請後自動通知（Resend / Supabase email）
 8a. **標案編輯器有一顆 outline 按鈕沒有外框** — `components/project/project-editor.tsx:538` 直接用了
