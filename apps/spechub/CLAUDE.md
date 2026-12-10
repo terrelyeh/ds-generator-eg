@@ -124,7 +124,12 @@ locale-aware 圖片雙向同步。另見 [`docs/sync-and-notifications.md`](docs
 合併儲存格下面幾列也算）、**被隱藏的欄／列**（同步照讀、照印,只是檢查的人看不到）、
 **缺必填規格**、**寫法不符對照表**（後兩種規則在設定頁,migration 00065;寫法是「建議」,
 不進徽章／Telegram／Sync 提示）。⚠️ **Comparison／Cloud Comparison 的隱藏欄不算問題**:
-`loadComparison` 刻意跳過隱藏欄,那是 PM 把型號排除在比較表外的方法。警告存進 `sync_warnings`,**只有這次真的讀到的型號才會被開／關**,
+`loadComparison` 刻意跳過隱藏欄,那是 PM 把型號排除在比較表外的方法。**版型檢查**（migration 00066,
+`findDetailLayoutIssues` 等,只在整條線讀取時跑）:A 欄找不到「Model #」= `blocking`,`loadLineFromSheet`
+回傳 0 台、sync 讓這條線失敗（不寫產品、不蓋 last_synced_at、只 reconcile `layout`）;整條線層級的警告存在
+`product_name = '@<線名>'`。各線版型其實不一致:**「Model Name」列不是必要的**（AI Server、Cloud AP、Transceiver
+把名稱放在第 1 列、A 欄空白）,Station AP 的「Model #(Number)」靠 `?? 2` 剛好讀得到——改版型規則前先用正式
+Sheet 乾跑。警告存進 `sync_warnings`,**只有這次真的讀到的型號才會被開／關**,
 Smart Sync 跳過的線一律不動（細節見 docs/datasheet-sync.md）。⚠️ **Dashboard 的 Sync 按鈕預設是
 Smart Sync(不帶 `force`)**,Sheet 沒改過就整條線跳過;強制要從 `Sync ▾` 選 Force full re-sync。
 **改了 sheet 的解析規則也一樣**:部署後資料庫裡還是舊解析的結果,要對受影響的線 Force re-sync、再重產 PDF

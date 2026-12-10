@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  categoryOf,
   countPlaces,
   formatTwTime,
   groupOpenWarnings,
@@ -169,6 +170,45 @@ describe("groupOpenWarnings — hidden, required, style", () => {
         where: ["Temperature Range", "Operating Temperature", "Storage Temperature"],
         models: ["ECW260", "ENS621EXT"],
       }),
+    ]);
+  });
+});
+
+describe("groupOpenWarnings — layout", () => {
+  const nvs = [{ name: "Cloud AI-NVS", sheet_id: "NVS", detail_specs_gid: "1", overview_gid: "2" }];
+  const row = (product_name: string, kind: string, key: string, message = "m"): OpenWarning => ({
+    product_line: "Cloud AI-NVS",
+    product_name,
+    kind,
+    key,
+    message,
+    first_seen_at: SEEN,
+  });
+
+  it("a whole-line problem has no models and doesn't count as one", () => {
+    const [g] = groupOpenWarnings([row("@Cloud AI-NVS", "layout", "detail:model-row", "Model # 在 B 欄")], nvs);
+    expect(g.items[0]).toMatchObject({ kind: "layout", key: "detail:model-row", models: [], message: "Model # 在 B 欄" });
+    expect(g.items[0].href).toBe("https://docs.google.com/spreadsheets/d/NVS/edit#gid=1");
+    expect(g.modelCount).toBe(0);
+  });
+
+  it("models missing from the overview collapse into one item for the line", () => {
+    const [g] = groupOpenWarnings(
+      [row("ECC600", "not_in_overview", "overview"), row("ECC520", "not_in_overview", "overview")],
+      nvs,
+    );
+    expect(g.items).toEqual([expect.objectContaining({ kind: "not_in_overview", models: ["ECC520", "ECC600"] })]);
+    expect(g.items[0].href).toContain("gid=2");
+  });
+
+  it("sorts kinds into the page's tabs", () => {
+    expect(["layout", "duplicate_model", "not_in_overview", "hidden_row", "missing_required", "style"].map(categoryOf)).toEqual([
+      "layout",
+      "layout",
+      "layout",
+      "content",
+      "required",
+      "style",
     ]);
   });
 });

@@ -25,7 +25,10 @@ export type StoredWarningKind =
   | "hidden_column"
   | "hidden_row"
   | "missing_required"
-  | "style";
+  | "style"
+  | "layout"
+  | "duplicate_model"
+  | "not_in_overview";
 
 /** A warning sync found, with what makes it the same problem next time. */
 export interface FoundWarning extends SyncWarning {
@@ -106,6 +109,21 @@ export function planWarningReconcile(input: {
     .map((r) => r.id);
 
   return { upserts, resolveIds };
+}
+
+/**
+ * How many of a line's products are live (status active, or never set), for
+ * the count-drop check. null when it can't be read — the caller then skips
+ * that check rather than guess.
+ */
+export async function countActiveProducts(supabase: SupabaseClient, productLineId: string): Promise<number | null> {
+  const res = await supabase
+    .from("products")
+    .select("id", { count: "exact", head: true })
+    .eq("product_line_id", productLineId)
+    .or("status.is.null,status.eq.active");
+  if (!logIfDbError(`active product count ${productLineId}`, res)) return null;
+  return res.count ?? 0;
 }
 
 /**

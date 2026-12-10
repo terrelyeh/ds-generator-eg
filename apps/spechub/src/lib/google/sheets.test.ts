@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { columnLetter, findHiddenCells, findUnlabeledValueRows, isSpecFootnoteLabel, type TabGrid } from "./sheets";
+import {
+  columnLetter,
+  findDetailLayoutIssues,
+  findOverviewLayoutIssues,
+  findHiddenCells, findUnlabeledValueRows, isSpecFootnoteLabel, type TabGrid } from "./sheets";
 
 describe("isSpecFootnoteLabel", () => {
   it("matches the bilingual two-line label the sheets actually use", () => {
@@ -140,5 +144,66 @@ describe("findHiddenCells", () => {
     expect(findHiddenCells(grid(detailRows), 1, overview, 1)).toEqual([
       { tab: "overview", tabTitle: "(1)Web -Overview", kind: "row", ref: "3", label: "Headline" },
     ]);
+  });
+});
+
+describe("layout checks", () => {
+  const grid = (rows: unknown[][], title = "Detail Specs"): TabGrid => ({ title, rows, hiddenCols: new Set(), hiddenRows: new Set() });
+  const good = [
+    ["Model Name", "Cloud AP"],
+    ["Model #", "ECW200"],
+    ["Technical Specifications", ""],
+    ["Antenna", "4 dBi"],
+  ];
+
+  it("a sheet in the usual shape has no issues", () => {
+    expect(findDetailLayoutIssues(grid(good))).toEqual([]);
+    expect(findOverviewLayoutIssues(grid([["Model #", "ECW200"]], "Web Overview"))).toEqual([]);
+    expect(findOverviewLayoutIssues(grid([["Model Number", "EOB100"]], "Web Overview"))).toEqual([]);
+  });
+
+  it("a column inserted before A blocks the line and says where Model # went", () => {
+    // Cloud AI-NVS, 2026-11-10
+    const shifted = [
+      ["", "Type"],
+      ["", "Model Name", "AI NVS 2Bay"],
+      ["Display", "", "X"],
+      ["Display", "Model #", "EVS1002D"],
+    ];
+    const [issue, ...rest] = findDetailLayoutIssues(grid(shifted));
+    expect(rest).toEqual([]);
+    expect(issue).toMatchObject({ model: null, kind: "layout", key: "detail:model-row", blocking: true });
+    expect(issue.message).toContain("在 B 欄");
+    expect(issue.message).toContain("「Display」");
+  });
+
+  it("no Model # anywhere is still blocking", () => {
+    const [issue] = findDetailLayoutIssues(grid([["Name", "ECW200"]]));
+    expect(issue.blocking).toBe(true);
+    expect(issue.message).toContain("找不到「Model #」");
+  });
+
+  it("a missing Technical Specifications row is reported, not blocking; Model Name is not required", () => {
+    // Broadband EOC writes "Technical/Hardware Specifications"
+    const issues = findDetailLayoutIssues(grid([["", "Cloud AP"], ["Model #", "ECW200"], ["Technical/Hardware Specifications", ""]]));
+    expect(issues.map((i) => [i.key, i.blocking ?? false])).toEqual([["detail:spec-start-row", false]]);
+  });
+
+  it("a near-miss Model # label on row 3 still syncs: reported, not blocking", () => {
+    // Station AP: "Model #(Number)"
+    const station = [["", "Outdoor"], ["Model Name"], ["Model #(Number)", "ENS621EXT"], ["Technical Specifications"]];
+    const [issue, ...rest] = findDetailLayoutIssues(grid(station));
+    expect(rest).toEqual([]);
+    expect(issue).toMatchObject({ key: "detail:model-row", blocking: false });
+    expect(issue.message).toContain("「Model #(Number)」");
+  });
+
+  it("a near-miss label on another row blocks: the row-3 fallback would read the wrong row", () => {
+    const [issue] = findDetailLayoutIssues(grid([["Model #(Number)", "ENS621EXT"], ["Technical Specifications"]]));
+    expect(issue.blocking).toBe(true);
+  });
+
+  it("an overview tab without its Model # row is reported", () => {
+    expect(findOverviewLayoutIssues(grid([["Headline", "x"]], "Web Overview")).map((i) => i.key)).toEqual(["overview:model-row"]);
   });
 });

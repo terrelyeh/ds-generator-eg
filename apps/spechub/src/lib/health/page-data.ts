@@ -79,6 +79,30 @@ export type WarningItem =
       href: string | null;
     }
   | {
+      /** The sheet's layout: a tab, a header row, or the line read too few models. Whole-line: no models. */
+      kind: "layout";
+      key: string;
+      message: string;
+      models: string[];
+      since: string;
+      href: string | null;
+    }
+  | {
+      kind: "duplicate_model";
+      tab: SheetTab;
+      message: string;
+      models: string[];
+      since: string;
+      href: string | null;
+    }
+  | {
+      /** One item per line: every Detail Specs model the overview tab doesn't list. */
+      kind: "not_in_overview";
+      models: string[];
+      since: string;
+      href: string | null;
+    }
+  | {
       kind: "style";
       /** 「Filitering」應寫成「Filtering」 */
       title: string;
@@ -164,7 +188,29 @@ function byKey(rows: OpenWarning[]): Map<string, { models: string[]; since: stri
   return out;
 }
 
-const tabOf = (key: string): SheetTab => (key.startsWith("overview:") ? "overview" : "detail");
+const tabOf = (key: string): SheetTab => (key.startsWith("overview") ? "overview" : "detail");
+/** Whole-line warnings are stored under "@<line>" (see lineScope in sheet-warnings). */
+const isLineScope = (productName: string) => productName.startsWith("@");
+
+/**
+ * Which tab of the health page a kind belongs to. Each tab lists must-fix
+ * items and, after them, suggestions (isSuggestion) of the same category.
+ */
+export type WarningCategory = "layout" | "content" | "required" | "style";
+export function categoryOf(kind: string): WarningCategory {
+  switch (kind) {
+    case "layout":
+    case "duplicate_model":
+    case "not_in_overview":
+      return "layout";
+    case "missing_required":
+      return "required";
+    case "style":
+      return "style";
+    default:
+      return "content";
+  }
+}
 const refOf = (key: string) => key.slice(key.indexOf(":") + 1);
 
 export function groupOpenWarnings(rows: OpenWarning[], sheets: LineSheet[]): WarningGroup[] {
@@ -181,6 +227,37 @@ export function groupOpenWarnings(rows: OpenWarning[], sheets: LineSheet[]): War
     const sheet = sheetByLine.get(line);
     const items: WarningItem[] = [];
     const ofKind = (kind: string) => lineRows.filter((r) => r.kind === kind);
+
+    // ── layout first: until it is fixed, everything below may be wrong too.
+    for (const [key, e] of byKey(ofKind("layout"))) {
+      items.push({
+        kind: "layout",
+        key,
+        message: e.message,
+        models: e.models.filter((m) => !isLineScope(m)),
+        since: e.since,
+        href: sheetHref(sheet, undefined, tabOf(key)),
+      });
+    }
+    for (const r of ofKind("duplicate_model")) {
+      items.push({
+        kind: "duplicate_model",
+        tab: tabOf(r.key),
+        message: r.message,
+        models: [r.product_name],
+        since: r.first_seen_at,
+        href: sheetHref(sheet, undefined, tabOf(r.key)),
+      });
+    }
+    const unlisted = ofKind("not_in_overview");
+    if (unlisted.length > 0) {
+      items.push({
+        kind: "not_in_overview",
+        models: unlisted.map((r) => r.product_name).sort(),
+        since: unlisted.map((r) => r.first_seen_at).reduce(earliest),
+        href: sheetHref(sheet, undefined, "overview"),
+      });
+    }
 
     // ── unlabeled rows: runs of consecutive rows that affect the same models.
     for (const run of rowRuns(ofKind("unlabeled_row"), (r) => Number(r.key), (r) => quotedValue(r.message))) {
@@ -253,7 +330,11 @@ export function groupOpenWarnings(rows: OpenWarning[], sheets: LineSheet[]): War
     }
 
     if (items.length === 0) continue;
-    groups.push({ line, items, modelCount: new Set(lineRows.map((r) => r.product_name)).size });
+    groups.push({
+      line,
+      items,
+      modelCount: new Set(lineRows.map((r) => r.product_name).filter((m) => !isLineScope(m))).size,
+    });
   }
 
   return groups.sort((a, b) => a.line.localeCompare(b.line));

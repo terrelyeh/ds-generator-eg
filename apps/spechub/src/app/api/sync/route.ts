@@ -4,7 +4,7 @@ import { recordHeartbeat } from "@eg/db/heartbeat";
 import { gateOrCron, requireCron } from "@eg/auth/session";
 import { logIfDbError, throwIfDbError } from "@eg/db/errors";
 import {
-  loadAllProductsFromSheet,
+  loadLineFromSheet,
   loadProductFromSheets,
   getSheetMetadata,
 } from "@/lib/google/sheets";
@@ -25,10 +25,19 @@ import {
   loadSeriesSpecs,
 } from "@/lib/google/sheets-extra";
 import type { ChangeEntry } from "@/lib/notifications";
-import { reconcileSyncWarnings, type FoundWarning } from "@/lib/sync/warning-store";
+import { countActiveProducts, reconcileSyncWarnings, type FoundWarning } from "@/lib/sync/warning-store";
 import type { SheetSpecSection } from "@/lib/google/sheets";
 import { diffSpecTables } from "@/lib/sync/spec-diff";
-import { findSheetWarnings, isSuggestion, RULE_KINDS, SHEET_KINDS } from "@/lib/sync/sheet-warnings";
+import {
+  countDropWarning,
+  findSheetWarnings,
+  isLineScope,
+  isSuggestion,
+  LAYOUT_KINDS,
+  layoutWarnings,
+  RULE_KINDS,
+  SHEET_KINDS,
+} from "@/lib/sync/sheet-warnings";
 import { loadSpecChecks } from "@/lib/sync/spec-checks";
 import type { ProductLine } from "@eg/db/types";
 
@@ -253,6 +262,9 @@ export async function POST(request: Request) {
 
       // Batch-load all models from both tabs in 3 API calls (instead of 3 per model)
       let allProducts: Map<string, import("@/lib/google/sheets").SheetProduct>;
+      // Layout problems (tabs, header rows, duplicate / unlisted models) —
+      // only a whole-line read sees them.
+      let layoutFound: FoundWarning[] = [];
 
       if (filterModel) {
         // Single model: use targeted fetch (3 API calls)
@@ -266,11 +278,33 @@ export async function POST(request: Request) {
         if (single) allProducts.set(filterModel, single);
       } else {
         // All models: batch fetch (3 API calls total per product line)
-        allProducts = await loadAllProductsFromSheet(
-          pl.sheet_id,
-          pl.detail_specs_gid,
-          pl.overview_gid ?? "0"
-        );
+        const line = await loadLineFromSheet(pl.sheet_id, pl.detail_specs_gid, pl.overview_gid ?? "0");
+        allProducts = line.products;
+        layoutFound = layoutWarnings(pl.name, line.layout);
+
+        if (line.layout.some((f) => f.blocking)) {
+          // Sync can't tell which column is which model. Record and report
+          // the layout problem, check nothing else (so nothing else is
+          // resolved), and fail the line: no products written, not stamped
+          // as synced, no orphan report naming every model.
+          await reconcileSyncWarnings(supabase, {
+            productLine: pl.name,
+            readModels: [],
+            wholeLine: true,
+            checkedKinds: ["layout"],
+            found: layoutFound,
+          });
+          for (const w of layoutFound) {
+            if (isSuggestion(w.kind)) continue;
+            allWarnings.push(w);
+            (lineResult.warnings ??= []).push(`規格表版型: ${w.message}`);
+          }
+          throw new Error("規格表版型跑掉了，這條線這次沒有同步（見「請檢查 Sheet」）");
+        }
+
+        const active = await countActiveProducts(supabase, pl.id);
+        const drop = active === null ? null : countDropWarning(pl.name, allProducts.size, active);
+        if (drop) layoutFound.push(drop);
       }
 
       sheetModelNames = new Set(allProducts.keys());
@@ -279,7 +313,14 @@ export async function POST(request: Request) {
       const changesStart = allChanges.length;
       const warningsStart = allWarnings.length;
       // Everything found on this line, suggestions included — for the table.
-      const lineFound: FoundWarning[] = [];
+      const lineFound: FoundWarning[] = [...layoutFound];
+      for (const w of layoutFound) {
+        if (isSuggestion(w.kind)) continue;
+        allWarnings.push(w);
+        (lineResult.warnings ??= []).push(
+          `${isLineScope(w.product_name) ? "規格表版型" : w.product_name}: ${w.message}`,
+        );
+      }
 
       /**
        * One product, start to finish. Products on a line share no rows —
@@ -620,7 +661,12 @@ export async function POST(request: Request) {
         productLine: pl.name,
         readModels: modelNames,
         wholeLine: !filterModel,
-        checkedKinds: specChecks ? [...SHEET_KINDS, ...RULE_KINDS] : SHEET_KINDS,
+        checkedKinds: [
+          ...SHEET_KINDS,
+          ...(specChecks ? RULE_KINDS : []),
+          // A single-model resync never looks at the layout.
+          ...(filterModel ? [] : LAYOUT_KINDS),
+        ],
         found: lineFound,
       });
       if (!specChecks) {

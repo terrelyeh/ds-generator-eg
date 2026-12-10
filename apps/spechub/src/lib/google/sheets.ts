@@ -410,6 +410,111 @@ export function findHiddenCells(
   return found;
 }
 
+// ---------------------------------------------------------------------------
+// Layout: is the sheet still in the shape sync reads?
+// ---------------------------------------------------------------------------
+
+/**
+ * A layout problem. `model` null = the whole line (the tab, a header row).
+ * `blocking` = sync cannot tell which column is which model, so it must not
+ * read the line at all — reading it would import nonsense (on 2026-11-10 a
+ * column inserted before A made Cloud AI-NVS read "X" and "V" as models).
+ */
+export interface LayoutFinding {
+  model: string | null;
+  kind: "layout" | "duplicate_model" | "not_in_overview";
+  key: string;
+  message: string;
+  blocking?: boolean;
+}
+
+/** Where a label sits when it is not in column A: the first cell in the header band that equals it. */
+function findLabelElsewhere(rows: unknown[][], label: string): { row: number; col: number } | null {
+  for (let r = 0; r < Math.min(rows.length, 12); r++) {
+    for (let c = 1; c < (rows[r]?.length ?? 0); c++) {
+      if (String(rows[r][c] ?? "").trim() === label) return { row: r, col: c };
+    }
+  }
+  return null;
+}
+
+/** First non-empty column-A values, to show a PM what is there instead. */
+function columnASample(rows: unknown[][]): string {
+  const seen: string[] = [];
+  for (const row of rows.slice(0, 8)) {
+    const v = String(row?.[0] ?? "").trim();
+    if (v && !seen.includes(v)) seen.push(v);
+    if (seen.length === 3) break;
+  }
+  return seen.map((v) => `「${v.slice(0, 20)}」`).join("");
+}
+
+/** The header rows of the Detail Specs tab sync relies on. */
+export function findDetailLayoutIssues(detail: TabGrid): LayoutFinding[] {
+  const out: LayoutFinding[] = [];
+  const rows = detail.rows;
+  if (findRowByLabel(rows, "Model #") === null) {
+    // A near miss in column A ("Model #(Number)", Station AP): sync can't
+    // find it by name and reads row 3 instead (loadLineFromSheet's
+    // fallback). Right only while that row IS the model row.
+    const near = rows.findIndex((r) => /^model\s*#/i.test(String(r?.[0] ?? "").trim()));
+    if (near >= 0) {
+      out.push({
+        model: null,
+        kind: "layout",
+        key: "detail:model-row",
+        blocking: near !== 2,
+        message:
+          near === 2
+            ? `「${detail.title}」A 欄寫的是「${String(rows[near][0]).trim()}」，應該是「Model #」。現在剛好同步得到（找不到「Model #」時同步會讀第 3 列），但第 3 列一移動整條線就會讀錯，隱藏欄、A 欄空白這些檢查也會失準。請改成「Model #」`
+            : `「${detail.title}」A 欄寫的是「${String(rows[near][0]).trim()}」，應該是「Model #」。同步找不到型號列，整條線都沒有同步。請改成「Model #」`,
+      });
+      if (near !== 2) return out;
+    }
+  }
+  if (findRowByLabel(rows, "Model #") === null && !out.length) {
+    const elsewhere = findLabelElsewhere(rows, "Model #");
+    out.push({
+      model: null,
+      kind: "layout",
+      key: "detail:model-row",
+      blocking: true,
+      message: elsewhere
+        ? `「${detail.title}」的「Model #」在 ${columnLetter(elsewhere.col)} 欄，應該在 A 欄：A 欄前面多了一欄（A 欄現在是${columnASample(rows)}）。請把多的那一欄移到最後面或刪掉，這條線才同步得到型號`
+        : `「${detail.title}」的 A 欄找不到「Model #」這一列，同步不知道每一欄是哪一台，整條線都沒有同步。請把型號那一列的 A 欄改回「Model #」`,
+    });
+    return out; // the other rows are moot until this is fixed
+  }
+  // No "Model Name" check: AI Server, Cloud AP and Transceiver put the
+  // name in row 1 with column A empty, and sync reads row 1 by default.
+  if (!rows.some((r) => String(r?.[0] ?? "").trim() === "Technical Specifications")) {
+    out.push({
+      model: null,
+      kind: "layout",
+      key: "detail:spec-start-row",
+      message: `「${detail.title}」的 A 欄找不到「Technical Specifications」這一列，同步分不出規格從哪一列開始，表頭的列（Model Name、Model # 這些）會被當成規格印在 datasheet 上。請把規格開始前的那一列，A 欄改成「Technical Specifications」`,
+    });
+  }
+  return out;
+}
+
+/** The overview tab's Model # row — without it every Detail Specs column counts as a catalog product. */
+export function findOverviewLayoutIssues(overview: TabGrid): LayoutFinding[] {
+  const rows = overview.rows;
+  if (findRowByLabel(rows, "Model #") !== null || findRowByLabel(rows, "Model Number") !== null) return [];
+  const elsewhere = findLabelElsewhere(rows, "Model #");
+  return [
+    {
+      model: null,
+      kind: "layout",
+      key: "overview:model-row",
+      message: elsewhere
+        ? `「${overview.title}」的「Model #」在 ${columnLetter(elsewhere.col)} 欄，應該在 A 欄：A 欄前面多了一欄。請把多的那一欄移到最後面或刪掉`
+        : `「${overview.title}」的 A 欄找不到「Model #」這一列，同步分不出哪些型號要上架，Detail Specs 的每一欄都會被同步。請把型號那一列的 A 欄改回「Model #」`,
+    },
+  ];
+}
+
 function parseSpecSections(rows: unknown[][], colIdx: number): SheetSpecSection[] {
   const sections: SheetSpecSection[] = [];
   let currentCategory: string | null = null;
@@ -759,6 +864,23 @@ export async function loadAllProductsFromSheet(
   detailSpecsGid: string,
   overviewGid: string
 ): Promise<Map<string, SheetProduct>> {
+  return (await loadLineFromSheet(sheetId, detailSpecsGid, overviewGid)).products;
+}
+
+/**
+ * The whole line, plus what is wrong with the sheet's layout. Same three
+ * API calls as before — the layout checks read what was fetched anyway.
+ *
+ * A `blocking` finding comes back with NO products: when sync can't tell
+ * which column is which model, importing anything would be importing
+ * nonsense, and the caller must not treat the line as read.
+ */
+export async function loadLineFromSheet(
+  sheetId: string,
+  detailSpecsGid: string,
+  overviewGid: string
+): Promise<{ products: Map<string, SheetProduct>; layout: LayoutFinding[] }> {
+  const layout: LayoutFinding[] = [];
   const auth = getGoogleAuth();
   const sheets = google.sheets({ version: "v4", auth });
 
@@ -778,15 +900,52 @@ export async function loadAllProductsFromSheet(
 
   const detailName = detailSheet?.properties?.title ?? "Detail Specs";
   const overviewName = overviewSheet?.properties?.title ?? "Web Overview";
+  // The tab the line is set up with is gone (deleted, or recreated with a
+  // new gid). Sync falls back to the default tab name, which may or may not
+  // be the right tab — say so either way.
+  if (!detailSheet) {
+    layout.push({
+      model: null,
+      kind: "layout",
+      key: "detail:tab",
+      message: `產品線設定的 Detail Specs 分頁（gid ${detailSpecsGid}）在規格表裡找不到，可能被刪掉或重建了。這次改讀名叫「${detailName}」的分頁；請 editor 到產品線設定更新分頁`,
+    });
+  }
+  if (!overviewSheet) {
+    layout.push({
+      model: null,
+      kind: "layout",
+      key: "overview:tab",
+      message: `產品線設定的 Overview 分頁（gid ${overviewGid}）在規格表裡找不到，可能被刪掉或重建了。這次改讀名叫「${overviewName}」的分頁；請 editor 到產品線設定更新分頁`,
+    });
+  }
 
   // 2 API calls: fetch both tabs in parallel. Strikethrough-filtering
   // helper ensures PM-deprecated text never reaches the PDF.
-  const [detail, overview] = await Promise.all([
-    fetchTabRowsFiltered(sheets, sheetId, detailName),
-    fetchTabRowsFiltered(sheets, sheetId, overviewName),
-  ]);
+  let detail: TabGrid;
+  let overview: TabGrid;
+  try {
+    [detail, overview] = await Promise.all([
+      fetchTabRowsFiltered(sheets, sheetId, detailName),
+      fetchTabRowsFiltered(sheets, sheetId, overviewName),
+    ]);
+  } catch (err) {
+    // A missing tab is the sheet's layout; anything else (quota, network)
+    // is the caller's error to report as before.
+    if (!detailSheet || !overviewSheet) {
+      for (const f of layout) {
+        f.blocking = true;
+        f.message = f.message.replace(/這次改讀名叫「[^」]*」的分頁；/, "也沒有預設名稱的分頁，整條線都沒有同步；");
+      }
+      return { products: new Map(), layout };
+    }
+    throw err;
+  }
   const detailRows = detail.rows;
   const overviewRows = overview.rows;
+
+  layout.push(...findDetailLayoutIssues(detail), ...findOverviewLayoutIssues(overview));
+  if (layout.some((f) => f.blocking)) return { products: new Map(), layout };
 
   // Find "Model #" row to enumerate all model columns
   const numRowIdx = findRowByLabel(detailRows, "Model #") ?? 2;
@@ -824,20 +983,44 @@ export async function loadAllProductsFromSheet(
     if (!modelNum) continue;
 
     // Skip detail-specs columns that aren't in the curated Web Overview list.
+    // Often on purpose (a model not launched yet), so a suggestion — but a
+    // PM who forgot the overview column would otherwise never find out.
     if (overviewModels.size > 0 && !overviewModels.has(modelNum)) {
-      console.warn(`[sheets] "${modelNum}" not in Web Overview — skipping (not a catalog product).`);
+      if (!isEolColumn(detailRows, col, numRowIdx) && !/\bEOL\b/i.test(modelNum)) {
+        layout.push({
+          model: modelNum,
+          kind: "not_in_overview",
+          key: "overview",
+          message: `${modelNum} 在「${detail.title}」有（${columnLetter(col)} 欄），但「${overview.title}」沒有這台，所以沒有同步。要上架的話，在「${overview.title}」加上這台`,
+        });
+      }
       continue;
     }
 
     if (seenModels.has(modelNum)) {
-      console.warn(
-        `[sheets] Model "${modelNum}" appears in multiple columns; skipping ` +
-          `column ${col} (already imported from an earlier column). ` +
-          `Fix the Sheet by removing the duplicate column.`
-      );
+      // Reported once below, with every column it sits in.
       continue;
     }
     seenModels.add(modelNum);
+
+    // The same model in two columns: sync reads the first, so an edit made
+    // in the other never shows up — the "every other sync flips" bug.
+    const detailCols = modelNumRow
+      .map((v, c) => (c > 0 && String(v ?? "").trim() === modelNum ? c : -1))
+      .filter((c) => c > 0);
+    const overviewCols = findAllModelColumns(overviewRows, modelNum);
+    for (const [tab, title, cols] of [
+      ["detail", detail.title, detailCols],
+      ["overview", overview.title, overviewCols],
+    ] as const) {
+      if (cols.length < 2) continue;
+      layout.push({
+        model: modelNum,
+        kind: "duplicate_model",
+        key: tab,
+        message: `「${title}」裡 ${modelNum} 出現在 ${cols.map(columnLetter).join("、")} 欄，同步只讀 ${columnLetter(cols[0])} 欄，改在其他欄的內容不會出現。刪掉多出來的那一欄`,
+      });
+    }
 
     const subtitle = getCell(detailRows[nameRowIdx], col);
     if (subtitle.includes("Vivotek")) continue;
@@ -869,5 +1052,5 @@ export async function loadAllProductsFromSheet(
     });
   }
 
-  return results;
+  return { products: results, layout };
 }

@@ -1,15 +1,20 @@
+import Link from "next/link";
 import { createAdminClient } from "@eg/db/admin";
 import { requirePagePermission } from "@eg/auth/page-guards";
+import { can } from "@eg/auth/permissions";
 import { loadHealthPage } from "@/lib/health/load";
 import { countPlaces, formatTwTime, jobStatuses } from "@/lib/health/page-data";
-import { SheetProblems, StyleSuggestions } from "@/components/health/sheet-problems";
+import { ProblemList, ResolvedList } from "@/components/health/sheet-problems";
+import { HealthTabs, type HealthTab } from "@/components/health/health-tabs";
 import { JobTable } from "@/components/health/job-table";
 import { LineCheckTable } from "@/components/health/line-check-table";
 
 export const dynamic = "force-dynamic";
 
-export default async function HealthPage() {
-  await requirePagePermission("health.view");
+export default async function HealthPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const user = await requirePagePermission("health.view");
+  const canEditRules = can(user?.role, "spec_checks.edit");
+  const { tab: requestedTab } = await searchParams;
   const now = new Date();
   const data = await loadHealthPage(createAdminClient());
 
@@ -18,12 +23,109 @@ export default async function HealthPage() {
   const places = countPlaces(data.groups);
   const affectedModels = data.groups.reduce((n, g) => n + g.modelCount, 0);
   const healthHb = data.heartbeats.find((h) => h.job === "health");
+  const c = data.categories;
+  const n = (groups: { items: unknown[] }[]) => groups.reduce((sum, g) => sum + g.items.length, 0);
+  const rulesLink = (text: string) =>
+    canEditRules ? (
+      <Link href="/settings/spec-checks" className="underline underline-offset-2 hover:text-foreground">
+        {text}
+      </Link>
+    ) : (
+      text
+    );
+  const tabs: HealthTab[] = [
+    {
+      value: "layout",
+      label: "版型",
+      count: n(c.layout.mustFix),
+      suggestions: n(c.layout.suggestions),
+      content: (
+        <ProblemList
+          {...c.layout}
+          readOk={data.warningsReadOk}
+          intro="規格表有固定的格式（分頁、A 欄的「Model #」「Model Name」「Technical Specifications」、一台一欄）。格式跑掉時，同步可能整條線讀不到，或讀到錯的欄位。"
+          empty="每條產品線的規格表都照固定格式"
+        />
+      ),
+    },
+    {
+      value: "content",
+      label: "漏印／印錯",
+      count: n(c.content.mustFix),
+      content: (
+        <ProblemList
+          {...c.content}
+          readOk={data.warningsReadOk}
+          intro="規格表有填，datasheet 卻會漏印或印錯的地方：A 欄沒有名稱的列、重複的分類、被隱藏但照樣會印的欄或列。"
+          empty="目前沒有會漏印或印錯的地方"
+        />
+      ),
+    },
+    {
+      value: "required",
+      label: "必填",
+      count: n(c.required.mustFix),
+      content: (
+        <ProblemList
+          {...c.required}
+          readOk={data.warningsReadOk}
+          intro={<>每條產品線每台都要有的規格，在{rulesLink("「設定 → 規格寫法與必填」")}設定。Status 是 Pending 的型號不檢查。</>}
+          empty="打開的必填規格都有填"
+        />
+      ),
+    },
+    {
+      value: "style",
+      label: "寫法建議",
+      suggestions: n(c.style.suggestions),
+      content: (
+        <ProblemList
+          {...c.style}
+          readOk={data.warningsReadOk}
+          intro={<>照{rulesLink("「設定 → 規格寫法與必填」")}的對照表檢查錯字和符號。只是建議，不算進導覽列的數字。</>}
+          empty="沒有不符合對照表的寫法"
+        />
+      ),
+    },
+    {
+      value: "lines",
+      label: "產品線",
+      content: (
+        <LineCheckTable
+          lines={data.lines
+            .filter((l) => l.sheet_id && l.detail_specs_gid)
+            .map((l) => ({ name: l.name, lastSyncedAt: l.last_synced_at }))}
+          now={now.toISOString()}
+        />
+      ),
+    },
+    {
+      value: "jobs",
+      label: "排程",
+      count: jobs.length - jobsOk,
+      content: <JobTable jobs={jobs} now={now.toISOString()} />,
+    },
+    {
+      value: "resolved",
+      label: "最近解決",
+      content: <ResolvedList resolved={data.resolved} now={now.toISOString()} />,
+    },
+  ];
+  // Open where the work is: the first category with something to fix.
+  const firstWithProblems = tabs.find((t) => ["layout", "content", "required"].includes(t.value) && t.count)?.value ?? "layout";
   const docs = healthHb?.detail?.match(/(\d+) docs/)?.[1];
   const alerts = Number(healthHb?.detail?.match(/(\d+) alert/)?.[1] ?? 0);
 
   return (
     <div className="mx-auto max-w-[1100px] px-6 py-8">
-      <h1 className="font-heading text-2xl font-extrabold tracking-tight">規格表健檢</h1>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="font-heading text-2xl font-extrabold tracking-tight">規格表健檢</h1>
+        {canEditRules && (
+          <Link href="/settings/spec-checks" className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+            規格寫法與必填 →
+          </Link>
+        )}
+      </div>
       <p className="mt-1 text-sm text-muted-foreground">
         排程有沒有照常跑、規格表有沒有要 PM 補的地方。每次同步或按「立即檢查」後更新。
       </p>
@@ -51,15 +153,7 @@ export default async function HealthPage() {
         />
       </div>
 
-      <SheetProblems groups={data.groups} resolved={data.resolved} readOk={data.warningsReadOk} now={now.toISOString()} />
-      <StyleSuggestions groups={data.suggestions} readOk={data.warningsReadOk} />
-      <JobTable jobs={jobs} now={now.toISOString()} />
-      <LineCheckTable
-        lines={data.lines
-          .filter((l) => l.sheet_id && l.detail_specs_gid)
-          .map((l) => ({ name: l.name, lastSyncedAt: l.last_synced_at }))}
-        now={now.toISOString()}
-      />
+      <HealthTabs tabs={tabs} initial={requestedTab ?? firstWithProblems} />
     </div>
   );
 }

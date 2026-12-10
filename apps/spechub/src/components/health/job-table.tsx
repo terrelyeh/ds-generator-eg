@@ -10,7 +10,7 @@ const STATE: Record<JobStatus["state"], { label: string; className: string }> = 
 export function JobTable({ jobs, now }: { jobs: JobStatus[]; now: string }) {
   const at = new Date(now);
   return (
-    <section className="mt-8">
+    <section>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-2.5">
         <h2 className="text-base font-bold">排程工作</h2>
         <span className="text-[13px] text-muted-foreground">每天 10:00 自動檢查一次，有問題會發 Telegram</span>

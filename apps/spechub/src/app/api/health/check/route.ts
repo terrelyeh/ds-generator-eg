@@ -1,11 +1,19 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@eg/db/admin";
 import { gateWithRateLimit } from "@eg/auth/session";
-import { loadAllProductsFromSheet } from "@/lib/google/sheets";
+import { loadLineFromSheet } from "@/lib/google/sheets";
 import { groupOpenWarnings, type OpenWarning } from "@/lib/health/page-data";
-import { findSheetWarnings, isSuggestion, RULE_KINDS, SHEET_KINDS } from "@/lib/sync/sheet-warnings";
+import {
+  countDropWarning,
+  findSheetWarnings,
+  isSuggestion,
+  LAYOUT_KINDS,
+  layoutWarnings,
+  RULE_KINDS,
+  SHEET_KINDS,
+} from "@/lib/sync/sheet-warnings";
 import { loadSpecChecks } from "@/lib/sync/spec-checks";
-import { reconcileSyncWarnings, type FoundWarning } from "@/lib/sync/warning-store";
+import { countActiveProducts, reconcileSyncWarnings, type FoundWarning } from "@/lib/sync/warning-store";
 
 /**
  * 立即檢查 on the /health page: read one product line's sheet now and say
@@ -36,19 +44,19 @@ export async function POST(request: Request) {
   const supabase = createAdminClient();
   const { data: line } = (await supabase
     .from("product_lines")
-    .select("name, sheet_id, detail_specs_gid, overview_gid")
+    .select("id, name, sheet_id, detail_specs_gid, overview_gid")
     .eq("name", lineName)
     .maybeSingle()) as {
-    data: { name: string; sheet_id: string | null; detail_specs_gid: string | null; overview_gid: string | null } | null;
+    data: { id: string; name: string; sheet_id: string | null; detail_specs_gid: string | null; overview_gid: string | null } | null;
   };
   if (!line) return NextResponse.json({ error: `找不到產品線「${lineName}」` }, { status: 404 });
   if (!line.sheet_id || !line.detail_specs_gid) {
     return NextResponse.json({ error: `「${lineName}」沒有設定規格表` }, { status: 400 });
   }
 
-  let products: Awaited<ReturnType<typeof loadAllProductsFromSheet>>;
+  let read: Awaited<ReturnType<typeof loadLineFromSheet>>;
   try {
-    products = await loadAllProductsFromSheet(line.sheet_id, line.detail_specs_gid, line.overview_gid ?? "0");
+    read = await loadLineFromSheet(line.sheet_id, line.detail_specs_gid, line.overview_gid ?? "0");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const quota = /quota/i.test(message);
@@ -58,15 +66,24 @@ export async function POST(request: Request) {
     );
   }
 
-  const checks = await loadSpecChecks(supabase);
-  const found: FoundWarning[] = [];
+  const products = read.products;
+  // Same rules as sync: a blocking layout problem means nothing else was
+  // looked at, so only "layout" is checked (and nothing else resolved).
+  const blocked = read.layout.some((f) => f.blocking);
+  const checks = blocked ? null : await loadSpecChecks(supabase);
+  const found: FoundWarning[] = layoutWarnings(line.name, read.layout);
+  if (!blocked) {
+    const active = await countActiveProducts(supabase, line.id);
+    const drop = active === null ? null : countDropWarning(line.name, products.size, active);
+    if (drop) found.push(drop);
+  }
   for (const [model, sheet] of products) found.push(...findSheetWarnings(line.name, model, sheet, checks));
 
   const stored = await reconcileSyncWarnings(supabase, {
     productLine: line.name,
     readModels: products.keys(),
     wholeLine: true,
-    checkedKinds: checks ? [...SHEET_KINDS, ...RULE_KINDS] : SHEET_KINDS,
+    checkedKinds: blocked ? ["layout"] : [...SHEET_KINDS, ...(checks ? RULE_KINDS : []), ...LAYOUT_KINDS],
     found,
   });
 
@@ -82,6 +99,7 @@ export async function POST(request: Request) {
     items: group?.items ?? [],
     suggestions: suggestions?.items.length ?? 0,
     rulesChecked: checks !== null,
+    blocked,
     // The check itself worked even if the list could not be updated; the
     // page says so instead of pretending the list is current.
     stored: stored.ok,

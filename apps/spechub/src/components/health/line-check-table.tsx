@@ -31,6 +31,12 @@ function summarise(items: WarningItem[]): string {
           return `缺「${i.requirement}」${n}`;
         case "style":
           return `${i.title}${n}`;
+        case "layout":
+          return "版型跑掉";
+        case "duplicate_model":
+          return `${i.models[0]} 重複`;
+        case "not_in_overview":
+          return `${i.models.length} 台沒在 Overview`;
       }
     })
     .join("、");
@@ -84,7 +90,7 @@ export function LineCheckTable({ lines, now }: { lines: { name: string; lastSync
 
   const at = new Date(now);
   return (
-    <section className="mt-8">
+    <section>
       <div className="mb-2.5 flex flex-wrap items-baseline gap-2.5">
         <h2 className="text-base font-bold">產品線</h2>
         <span className="text-[13px] text-muted-foreground">
