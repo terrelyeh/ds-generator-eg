@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SheetProduct } from "@/lib/google/sheets";
 import { findMissingRequired, findStyleHits, ruleMatches, type StyleRule } from "./spec-checks";
-import { findSheetWarnings } from "./sheet-warnings";
+import { countDropWarning, findSheetWarnings, isSuggestion, layoutWarnings, lineScope } from "./sheet-warnings";
 
 const product = (over: Partial<SheetProduct> = {}): SheetProduct => ({
   model_name: "ECS1528",
@@ -119,5 +119,30 @@ describe("findSheetWarnings with rules", () => {
       ["hidden_column", "detail:AE"],
       ["hidden_row", "overview:5"],
     ]);
+  });
+});
+
+describe("layout warnings", () => {
+  it("a whole-line finding is stored under the line's scope, a model's under the model", () => {
+    const found = layoutWarnings("Cloud AP", [
+      { model: null, kind: "layout", key: "detail:tab", message: "m1" },
+      { model: "ECW502L", kind: "duplicate_model", key: "overview", message: "m2" },
+    ]);
+    expect(found.map((f) => f.product_name)).toEqual([lineScope("Cloud AP"), "ECW502L"]);
+    expect(lineScope("Cloud AP")).toBe("@Cloud AP");
+  });
+
+  it("a model missing from the overview is a suggestion; layout is not", () => {
+    expect(isSuggestion("not_in_overview")).toBe(true);
+    expect(isSuggestion("layout")).toBe(false);
+    expect(isSuggestion("duplicate_model")).toBe(false);
+  });
+
+  it("count drop: zero read with live models, or half or fewer of four-plus", () => {
+    expect(countDropWarning("Cloud AI-NVS", 0, 3)?.key).toBe("count");
+    expect(countDropWarning("X", 0, 0)).toBeNull();
+    expect(countDropWarning("X", 2, 3)).toBeNull(); // small line, one gone: normal
+    expect(countDropWarning("X", 5, 10)?.message).toContain("只從規格表讀到 5 台");
+    expect(countDropWarning("X", 6, 10)).toBeNull();
   });
 });

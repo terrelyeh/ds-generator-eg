@@ -28,11 +28,15 @@ export interface SyncWarning {
   message: string;
 }
 
+/** "Cloud AP / ECW536", or just the line for a whole-line (layout) warning stored as "@<line>". */
+const warningSubject = (w: SyncWarning) =>
+  w.product_name.startsWith("@") ? `${w.product_line}（規格表版型）` : `${w.product_line} / ${w.product_name}`;
+
 function warningLines(warnings: SyncWarning[]): string[] {
   if (warnings.length === 0) return [];
   return [
     "⚠️ 請檢查 Sheet",
-    ...warnings.map((w) => `  • ${w.product_line} / ${w.product_name} — ${w.message}`),
+    ...warnings.map((w) => `  • ${warningSubject(w)} — ${w.message}`),
     "",
   ];
 }
@@ -91,7 +95,7 @@ function formatDiscordEmbed(changes: ChangeEntry[], warnings: SyncWarning[] = []
   if (warnings.length > 0) {
     fields.push({
       name: "⚠️ 請檢查 Sheet",
-      value: warnings.map((w) => `• **${w.product_line} / ${w.product_name}** — ${w.message}`).join("\n"),
+      value: warnings.map((w) => `• **${warningSubject(w)}** — ${w.message}`).join("\n"),
       inline: false,
     });
   }

@@ -5,7 +5,7 @@
  * (the health page's 立即檢查, which only stores), so a problem reads the
  * same whichever of the two found it — and the two can't drift apart.
  */
-import type { SheetProduct } from "@/lib/google/sheets";
+import type { LayoutFinding, SheetProduct } from "@/lib/google/sheets";
 import { findDuplicateSections } from "@/lib/sync/spec-diff";
 import { findMissingRequired, findStyleHits, type SpecChecks } from "@/lib/sync/spec-checks";
 import type { FoundWarning, StoredWarningKind } from "@/lib/sync/warning-store";
@@ -14,13 +14,58 @@ import type { FoundWarning, StoredWarningKind } from "@/lib/sync/warning-store";
 export const SHEET_KINDS: StoredWarningKind[] = ["duplicate_section", "unlabeled_row", "hidden_column", "hidden_row"];
 /** Kinds that also need the rules from Settings — only checked when they loaded. */
 export const RULE_KINDS: StoredWarningKind[] = ["missing_required", "style"];
+/**
+ * Kinds about the sheet's layout — only a whole-line read sees them. When a
+ * layout problem blocks the read, only "layout" is checked: nothing else
+ * was looked at, so nothing else may be resolved.
+ */
+export const LAYOUT_KINDS: StoredWarningKind[] = ["layout", "duplicate_model", "not_in_overview"];
 
 /**
  * Suggestions: stored and shown on the health page, but not counted on the
  * badge and not sent to Telegram or the Sync toast. Everything else makes
  * the datasheet print wrong, or breaks a rule the team set, and must be fixed.
+ * A model missing from the overview tab is often deliberate (not launched
+ * yet), so it is a suggestion too.
  */
-export const isSuggestion = (kind: string) => kind === "style";
+export const isSuggestion = (kind: string) => kind === "style" || kind === "not_in_overview";
+
+/**
+ * A warning about the whole line (a tab, a header row) is stored under this
+ * product_name. sync_warnings is unique on (product_name, kind, key), so it
+ * carries the line's name; "@" keeps it from ever matching a model number.
+ */
+export const lineScope = (productLine: string) => `@${productLine}`;
+export const isLineScope = (productName: string) => productName.startsWith("@");
+
+/** The layout findings of one whole-line read, as warnings. */
+export function layoutWarnings(productLine: string, layout: LayoutFinding[]): FoundWarning[] {
+  return layout.map((f) => ({
+    product_line: productLine,
+    product_name: f.model ?? lineScope(productLine),
+    kind: f.kind,
+    key: f.key,
+    message: f.message,
+  }));
+}
+
+/**
+ * The line came back much smaller than SpecHub knows it: a layout change
+ * the checks above did not recognise (a renamed row, models moved to a new
+ * tab) usually shows up here first. Compared with the line's ACTIVE products,
+ * so a retired model does not count.
+ */
+export function countDropWarning(productLine: string, readCount: number, activeCount: number): FoundWarning | null {
+  const dropped = readCount === 0 ? activeCount > 0 : activeCount >= 4 && readCount * 2 <= activeCount;
+  if (!dropped) return null;
+  return {
+    product_line: productLine,
+    product_name: lineScope(productLine),
+    kind: "layout",
+    key: "count",
+    message: `這次只從規格表讀到 ${readCount} 台，SpecHub 上這條線有 ${activeCount} 台上架中。規格表的版型可能被改過（分頁、型號列、欄位位置），請對照原本的格式檢查`,
+  };
+}
 
 export function findSheetWarnings(
   productLine: string,

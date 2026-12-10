@@ -6,8 +6,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logIfDbError } from "@eg/db/errors";
 import {
+  categoryOf,
   countPlaces,
   groupOpenWarnings,
+  type WarningCategory,
+  type WarningGroup,
   type HeartbeatRow,
   type LineSheet,
   type OpenWarning,
@@ -28,6 +31,12 @@ export interface ResolvedWarning {
 }
 
 const RESOLVED_WINDOW_DAYS = 7;
+
+export const CATEGORIES: WarningCategory[] = ["layout", "content", "required", "style"];
+export interface CategoryGroups {
+  mustFix: WarningGroup[];
+  suggestions: WarningGroup[];
+}
 
 export async function loadHealthPage(supabase: SupabaseClient) {
   const since = new Date(Date.now() - RESOLVED_WINDOW_DAYS * 86_400_000).toISOString();
@@ -53,11 +62,19 @@ export async function loadHealthPage(supabase: SupabaseClient) {
 
   const lineRows = (lines.data ?? []) as LineRow[];
   const openRows = (open.data ?? []) as OpenWarning[];
+  const pick = (category: WarningCategory, suggestion: boolean) =>
+    groupOpenWarnings(
+      openRows.filter((r) => categoryOf(r.kind) === category && isSuggestion(r.kind) === suggestion),
+      lineRows,
+    );
+  const categories = Object.fromEntries(
+    CATEGORIES.map((c) => [c, { mustFix: pick(c, false), suggestions: pick(c, true) }]),
+  ) as Record<WarningCategory, CategoryGroups>;
   return {
-    /** Must fix — these are the badge's places. */
+    /** Must fix, every category — these are the badge's places. */
     groups: groupOpenWarnings(openRows.filter((r) => !isSuggestion(r.kind)), lineRows),
-    /** Writing suggestions (style rules) — listed, not counted. */
-    suggestions: groupOpenWarnings(openRows.filter((r) => isSuggestion(r.kind)), lineRows),
+    /** The page's tabs: per category, must-fix and suggestions apart. */
+    categories,
     resolved: (resolved.data ?? []) as ResolvedWarning[],
     lines: lineRows,
     heartbeats: (heartbeats.data ?? []) as HeartbeatRow[],

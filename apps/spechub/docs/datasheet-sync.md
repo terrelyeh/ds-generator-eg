@@ -47,6 +47,11 @@ Dashboard 預設只顯示 Active，有 Active/All toggle。
     （`detail:AE`、`overview:5`）。Comparison 分頁不檢查:那邊的隱藏欄是刻意排除
   - `missing_required` / `style`（`lib/sync/spec-checks.ts`）— 設定頁的必填規格與寫法對照表。Status Pending
     的型號不查必填。`style` 是建議:存進表、上健檢頁,**不送 Telegram、不進 Sync 提示、不算徽章**
+  - `layout` / `duplicate_model` / `not_in_overview`（migration 00066,`loadLineFromSheet()` 回傳的
+    `LayoutFinding`）— 只有整條線讀取才檢查:設定的分頁找不到、A 欄沒有「Model #」（在別欄 = 前面多插了一欄）、
+    沒有「Technical Specifications」（表頭列會被當成規格印出,Broadband EOC 就是）、Overview 沒有 Model # 列、
+    讀到的台數 ≤ 上架中的一半（`countDropWarning`）、同一型號兩欄。**`blocking`**（找不到型號列）時 0 台、
+    這條線算失敗、只 reconcile `layout`,其他警告原樣保留。`not_in_overview` 是建議（常是還沒上架的型號）
   - 照存不擋;其餘種類在回應的 `results[].warnings`、Sync 完成的黃色提示、Telegram「⚠️ 請檢查 Sheet」都會列出
 - **`sync_warnings`（migration 00064）怎麼開／關**（`lib/sync/warning-store.ts`,`planWarningReconcile()` 是純函式）:
   識別是 `(product_name, kind, key)`,key = 分類名、列號、`detail:AE`、`rule:<id>`…。**只 reconcile 這次檢查過的
