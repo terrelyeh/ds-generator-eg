@@ -217,7 +217,7 @@ Cloud Switch/DS Images/
 | Web Overview | 產品名稱、Headline、Overview、Features、**Status** | → Supabase `products` 表 |
 | Detail Specs | 技術規格 (各 category) | → Supabase `spec_sections` + `spec_items` |
 | Comparison | 產品比較表 | → Supabase `comparisons` |
-| Revision Log | 變更紀錄 | → Supabase `revision_logs` |
+| Revision Log | 變更紀錄 | 2026-12-10 起不再同步 |
 
 ### 5.1 Web Overview 必要欄位
 

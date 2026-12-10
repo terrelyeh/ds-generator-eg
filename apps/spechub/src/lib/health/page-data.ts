@@ -28,6 +28,10 @@ export interface LineSheet {
   sheet_id: string | null;
   detail_specs_gid: string | null;
   overview_gid?: string | null;
+  comparison_gid?: string | null;
+  cloud_comparison_gid?: string | null;
+  ds_overview_gid?: string | null;
+  ds_specs_gid?: string | null;
 }
 
 export type SheetTab = "detail" | "overview";
@@ -132,9 +136,19 @@ function firstQuoted(message: string): string {
   return m ? m[1] : "";
 }
 
-function sheetHref(sheet: LineSheet | undefined, range?: string, tab: SheetTab = "detail"): string | null {
+/** Which tab a layout key points at: its prefix ("comparison:tab" → the Comparison tab). */
+const GID_OF: Record<string, (s: LineSheet) => string | null | undefined> = {
+  detail: (s) => s.detail_specs_gid,
+  overview: (s) => s.overview_gid,
+  comparison: (s) => s.comparison_gid,
+  "cloud-comparison": (s) => s.cloud_comparison_gid,
+  "ds-overview": (s) => s.ds_overview_gid,
+  "ds-specs": (s) => s.ds_specs_gid,
+};
+
+function sheetHref(sheet: LineSheet | undefined, range?: string, tab: string = "detail"): string | null {
   if (!sheet?.sheet_id) return null;
-  const tabGid = tab === "overview" ? sheet.overview_gid : sheet.detail_specs_gid;
+  const tabGid = tab === "none" ? null : (GID_OF[tab] ?? GID_OF.detail)(sheet);
   const gid = tabGid ? `gid=${tabGid}` : "";
   const r = range ? `${gid ? "&" : ""}range=${range}` : "";
   return `https://docs.google.com/spreadsheets/d/${sheet.sheet_id}/edit${gid || r ? `#${gid}${r}` : ""}`;
@@ -236,7 +250,8 @@ export function groupOpenWarnings(rows: OpenWarning[], sheets: LineSheet[]): War
         message: e.message,
         models: e.models.filter((m) => !isLineScope(m)),
         since: e.since,
-        href: sheetHref(sheet, undefined, tabOf(key)),
+        // A missing tab has no gid worth opening: open the sheet itself.
+        href: sheetHref(sheet, undefined, key.endsWith(":tab") ? "none" : key.split(":")[0]),
       });
     }
     for (const r of ofKind("duplicate_model")) {

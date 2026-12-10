@@ -41,6 +41,10 @@
      「General」分類印出。改成「Technical Specifications」後 Force re-sync、重產 6 份 PDF
    - **Station AP**:「Model #(Number)」改成「Model #」（現在靠第 3 列的備援剛好讀得到）
    - **Cloud AP**:ECW502L 在 Web Overview 出現在 W、X 兩欄,刪掉一欄
+   - **Cloud VPN Firewall**:「Cloud site-Comparison」A1 空白（型號欄沒有表頭）→ 這個分頁**從來沒同步進來過**
+     （DB 0 筆）。A1 填「Model」;另外分頁內容是 AP 型號（ECW115…）,要 PM 確認是不是貼錯分頁、或設定的 gid 指錯
+   - **Orin Box**:產品線設定的 `[For DS] Overview & Features`、`[For DS] Technical Specifications` 兩個分頁
+     在規格表裡都不見了 → 系列 datasheet 的封面文案與規格表停在 2026-08-15。找回分頁（或新建後到產品線設定更新 gid）
    - 提醒（不算數字）:ECW502P、ECC520、ECC520Z、ECC600、ECS1528、ES1024 只在 Detail Specs
 
    **必填規格**:Cloud Switch／L3 的 Compliance 必填已建好但**關著**（2026-12-10 覆蓋率 Switch 1/23、

@@ -129,7 +129,13 @@ locale-aware 圖片雙向同步。另見 [`docs/sync-and-notifications.md`](docs
 回傳 0 台、sync 讓這條線失敗（不寫產品、不蓋 last_synced_at、只 reconcile `layout`）;整條線層級的警告存在
 `product_name = '@<線名>'`。各線版型其實不一致:**「Model Name」列不是必要的**（AI Server、Cloud AP、Transceiver
 把名稱放在第 1 列、A 欄空白）,Station AP 的「Model #(Number)」靠 `?? 2` 剛好讀得到——改版型規則前先用正式
-Sheet 乾跑。警告存進 `sync_warnings`,**只有這次真的讀到的型號才會被開／關**,
+Sheet 乾跑。**其他分頁也查版型**（`checkExtraTabs`,`sheets-extra.ts`;2 次 API 呼叫）:Comparison、
+Cloud Comparison、EOC／Orin Box 的 `[For DS]` 分頁——分頁 gid 找不到、表頭不在 loader 找的位置都記成 `layout`
+（key 前綴 `comparison:`／`cloud-comparison:`／`ds-overview:`／`ds-specs:`,健檢頁的連結靠前綴開對分頁）。
+這些 loader 讀不到時回傳空、sync 直接跳過,畫面停在上次的內容,所以只能靠這個檢查發現;**改 loader 的表頭規則
+要同步改對應的 `inspect*`**。這個讀取失敗時本輪不 reconcile `layout`。**Revision Log 從 2026-12-10 起不再同步**
+（沒人用,`/changelog/[line]` 停在當天的資料,`revision_logs` 表與 `revision_log_gid` 保留）。
+警告存進 `sync_warnings`,**只有這次真的讀到的型號才會被開／關**,
 Smart Sync 跳過的線一律不動（細節見 docs/datasheet-sync.md）。⚠️ **Dashboard 的 Sync 按鈕預設是
 Smart Sync(不帶 `force`)**,Sheet 沒改過就整條線跳過;強制要從 `Sync ▾` 選 Force full re-sync。
 **改了 sheet 的解析規則也一樣**:部署後資料庫裡還是舊解析的結果,要對受影響的線 Force re-sync、再重產 PDF
@@ -369,7 +375,8 @@ auth.users → profiles ← email_whitelist.invited_by
 所以每個語系都是一鍵 Confirm）——看到 review 相關程式碼不要以為它在跑;
 ⚠️ **渲染端改動要重產 PDF 才生效**,已產出的 ~90 份仍是舊版。
 **規格表健檢上待 PM 補的地方**（🔴 Cloud AI-NVS 版型跑掉、整條線同步失敗中;EOC「Technical Specifications」、
-Station AP「Model #(Number)」、L3 A132 等）列在 [`docs/pending-assets.md`](docs/pending-assets.md) #6;
+Station AP「Model #(Number)」、Cloud VPN Firewall 的 Cloud Comparison A1 空白、Orin Box 的兩個 `[For DS]`
+分頁不見、L3 A132 等）列在 [`docs/pending-assets.md`](docs/pending-assets.md) #6;
 `/health` 頁上看得到即時狀態。**Switch 的 Compliance 必填已建好但關著**,TPM 補完資料後在設定頁打開。
 
 ## Deployment

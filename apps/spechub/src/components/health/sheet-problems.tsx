@@ -246,7 +246,11 @@ function LayoutBody({ item }: { item: Extract<WarningItem, { kind: "layout" | "d
       return (
         <>
           <div className="font-semibold break-words">{item.message}</div>
-          <Hint>版型跑掉時，同步可能整條線都讀不到，或讀到錯的欄位。改回原本的格式後按「立即檢查」。</Hint>
+          <Hint>
+            {/^(detail|overview|count)/.test(item.key)
+              ? "版型跑掉時，同步可能整條線都讀不到，或讀到錯的欄位。改回原本的格式後按「立即檢查」。"
+              : "這個分頁跑掉時，同步會跳過它，用到它的地方會停在上次同步的內容。改回原本的格式後按「立即檢查」。"}
+          </Hint>
         </>
       );
     case "duplicate_model":

@@ -18,7 +18,8 @@ import {
 import { mapConcurrent } from "@/lib/concurrency";
 import { sendNotifications } from "@/lib/notifications";
 import {
-  loadRevisionLogs,
+  checkExtraTabs,
+  extraTabsOf,
   loadComparison,
   loadCloudComparison,
   loadLineDatasheetContent,
@@ -265,6 +266,9 @@ export async function POST(request: Request) {
       // Layout problems (tabs, header rows, duplicate / unlisted models) —
       // only a whole-line read sees them.
       let layoutFound: FoundWarning[] = [];
+      // The other tabs' layout check is a separate read; when it fails,
+      // "layout" is not reconciled this run (it would resolve their warnings).
+      let extraTabsOk = true;
 
       if (filterModel) {
         // Single model: use targeted fetch (3 API calls)
@@ -281,6 +285,14 @@ export async function POST(request: Request) {
         const line = await loadLineFromSheet(pl.sheet_id, pl.detail_specs_gid, pl.overview_gid ?? "0");
         allProducts = line.products;
         layoutFound = layoutWarnings(pl.name, line.layout);
+        try {
+          layoutFound.push(...layoutWarnings(pl.name, await checkExtraTabs(pl.sheet_id, extraTabsOf(pl))));
+        } catch (err) {
+          extraTabsOk = false;
+          lineResult.errors.push(
+            `Comparison／DS 分頁的版型這次沒檢查到：${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
 
         if (line.layout.some((f) => f.blocking)) {
           // Sync can't tell which column is which model. Record and report
@@ -291,7 +303,7 @@ export async function POST(request: Request) {
             productLine: pl.name,
             readModels: [],
             wholeLine: true,
-            checkedKinds: ["layout"],
+            checkedKinds: extraTabsOk ? ["layout"] : [],
             found: layoutFound,
           });
           for (const w of layoutFound) {
@@ -665,7 +677,7 @@ export async function POST(request: Request) {
           ...SHEET_KINDS,
           ...(specChecks ? RULE_KINDS : []),
           // A single-model resync never looks at the layout.
-          ...(filterModel ? [] : LAYOUT_KINDS),
+          ...(filterModel ? [] : LAYOUT_KINDS.filter((k) => extraTabsOk || k !== "layout")),
         ],
         found: lineFound,
       });
@@ -693,33 +705,9 @@ export async function POST(request: Request) {
         // Only the product row itself was re-read; skip line-scoped
         // tables. Cron (daily) and full line syncs still refresh them.
       } else {
-        // Revision Log
-        if (pl.revision_log_gid) {
-          const revLogs = await loadRevisionLogs(pl.sheet_id, pl.revision_log_gid);
-          if (revLogs.length > 0) {
-            // Replace all revision logs for this product line
-            throwIfDbError("revision_logs delete")(
-              await supabase.from("revision_logs").delete().eq("product_line_id", pl.id),
-            );
-            // Insert in batches of 50
-            for (let b = 0; b < revLogs.length; b += 50) {
-              const batch = revLogs.slice(b, b + 50).map((r) => ({
-                product_line_id: pl.id,
-                revision_date: r.revision_date,
-                parsed_date: r.parsed_date,
-                editor: r.editor,
-                action: r.action,
-                target_page: r.target_page,
-                change_type: r.change_type,
-                description: r.description,
-                mkt_close_date: r.mkt_close_date || null,
-              }));
-              throwIfDbError("revision_logs insert")(
-                await supabase.from("revision_logs").insert(batch),
-              );
-            }
-          }
-        }
+        // Revision Log is no longer synced (2026-12-10): nobody uses the
+        // /changelog page it fed, and it spent two Sheets reads per line
+        // that the layout check of the other tabs now uses.
 
         // Comparison (with diff detection)
         if (pl.comparison_gid) {

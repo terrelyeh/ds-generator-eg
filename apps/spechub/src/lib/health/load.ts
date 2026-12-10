@@ -51,7 +51,12 @@ export async function loadHealthPage(supabase: SupabaseClient) {
       .gte("resolved_at", since)
       .order("resolved_at", { ascending: false })
       .limit(50),
-    supabase.from("product_lines").select("name, sheet_id, detail_specs_gid, overview_gid, last_synced_at").order("name"),
+    supabase
+      .from("product_lines")
+      .select(
+        "name, sheet_id, detail_specs_gid, overview_gid, comparison_gid, cloud_comparison_gid, ds_overview_gid, ds_specs_gid, last_synced_at",
+      )
+      .order("name"),
     supabase.from("job_heartbeats").select("job, last_run_at, ok, detail"),
   ]);
   // A failed read shows as an empty section, so say so in the logs.
