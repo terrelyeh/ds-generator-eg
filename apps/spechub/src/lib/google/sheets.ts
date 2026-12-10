@@ -128,6 +128,23 @@ interface SheetCell {
   userEnteredValue?: { numberValue?: number | null; stringValue?: string | null } | null;
 }
 
+/**
+ * Invisible characters a paste can carry into a cell: zero-width space,
+ * non-joiner, joiner, word joiner, and the byte-order mark.
+ *
+ * Only column A is cleaned, because column A is a KEY: spec labels and
+ * categories are matched exactly against label translations, required
+ * specs and the layout checks. Cloud AP's "LED Indicators" carried a
+ * U+200B on all 29 models, so its translations had to be stored under the
+ * invisible character too, and a PM could not fix the sheet without
+ * silently breaking them (migration 00067 moved those keys). Values are
+ * left alone: they are only printed, never matched.
+ */
+const ZERO_WIDTH = /[\u200B\u200C\u200D\u2060\uFEFF]/g;
+export function stripZeroWidth(text: string): string {
+  return text.replace(ZERO_WIDTH, "");
+}
+
 function cellToCleanValue(cell: SheetCell | undefined | null): string | number | "" {
   if (!cell) return "";
 
@@ -196,7 +213,11 @@ async function fetchTabRowsFiltered(
     title: tabName,
     rows: rowData.map((row) => {
       const cells = row.values ?? [];
-      return cells.map((c) => cellToCleanValue(c as SheetCell));
+      return cells.map((c, i) => {
+        const v = cellToCleanValue(c as SheetCell);
+        // Column A is the key: labels, categories, "Model #". See stripZeroWidth.
+        return i === 0 && typeof v === "string" ? stripZeroWidth(v) : v;
+      });
     }),
     hiddenCols,
     hiddenRows,
