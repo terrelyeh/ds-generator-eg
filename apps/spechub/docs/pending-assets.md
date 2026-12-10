@@ -21,11 +21,8 @@
    （那句是從 EOC655 複製的）。會印在 datasheet 第 2 頁。
 4. **Cloud AP 素材缺口** — 27 台裡 21 台在 Drive 沒有 datasheet 用圖 → 英文版 PDF 生不出來
    （日/中文版不受影響,各語系有自己的 hardware image）。其他線各缺 1–3 台。
-5. **Data Center sheet 錯字待 PM 修**（2026-09-11 查,會印在 datasheet 上）——
-   Edge Appliance「(2)Detail Specs」**B12 / C12**（SE110 / SE210 Power Supply）與
-   「(3)Comparison」C13 的 `80 Plus Plantinum` → Platinum;AI Server「(2)Detail Specs」
-   **C17 / D17**（S21 / S11 System Management）的 `Firmware Upgarde` → Upgrade;
-   **B22**（S41 Target Workloads）結尾多一個 `"`。
+5. **Data Center sheet 待 PM 修**（2026-09-11 查）——`Plantinum`、`Upgarde` 兩個錯字
+   **2026-12-09 掃描時已改好**;AI Server **B22**（S41 Target Workloads）結尾多一個 `"` 尚未確認。
    另外 Edge Appliance 的 Environment / System Management / Central Management /
    Compliance 四列目前整列空白 = parser 眼中的分類標題,現在沒事只因下面沒有規格;
    **只填其中幾列時,空格要填 `-`**,否則空白列會變成多出來的一條灰色分類帶。
@@ -36,3 +33,15 @@
    - **Cloud PDU** 4 台:**A22–A25** 是合併儲存格,Physical Interfaces 只印出第一項
    - **Station AP** 3 台:**A8–A10** 合併儲存格,第 10 列的 reset 按鈕說明沒印出來
    - **ECS5828P**:Sheet 已補（A50）、資料庫已有 Compliance,**PDF 還要重產**
+
+   **版型問題**（2026-12-10 全線立即檢查,健檢頁「版型」頁籤）:
+   - 🔴 **Cloud AI-NVS**:Detail Specs 最前面多插了「Display」欄,「Model #」跑到 B 欄 →
+     **整條線同步失敗中**（資料停在 11/10）。把那一欄移到最後面或刪掉
+   - **Broadband EOC**:A 欄寫「Technical/Hardware Specifications」→ Model Name、Model # 被當成
+     「General」分類印出。改成「Technical Specifications」後 Force re-sync、重產 6 份 PDF
+   - **Station AP**:「Model #(Number)」改成「Model #」（現在靠第 3 列的備援剛好讀得到）
+   - **Cloud AP**:ECW502L 在 Web Overview 出現在 W、X 兩欄,刪掉一欄
+   - 提醒（不算數字）:ECW502P、ECC520、ECC520Z、ECC600、ECS1528、ES1024 只在 Detail Specs
+
+   **必填規格**:Cloud Switch／L3 的 Compliance 必填已建好但**關著**（2026-12-10 覆蓋率 Switch 1/23、
+   L3 0/6）,等 TPM 補完資料再到「設定 → 規格寫法與必填」打開。
