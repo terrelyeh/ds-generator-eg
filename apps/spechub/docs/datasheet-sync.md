@@ -4,7 +4,7 @@
 
 ### Google Sheets → Supabase Sync
 
-每個產品線有一個 Google Sheet，包含 Web Overview、Detail Specs、Comparison、Revision Log 頁籤。
+每個產品線有一個 Google Sheet，包含 Web Overview、Detail Specs、Comparison、Revision Log 頁籤（Revision Log 自 2026-12-10 起不再同步）。
 
 **Web Overview 重要欄位**：
 - `Model Name` → `products.full_name`

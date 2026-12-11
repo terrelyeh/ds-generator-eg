@@ -487,7 +487,6 @@ export default function SyncDocsPage() {
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-base">
             <p className="font-medium text-foreground">⚠️ 不會觸發通知的情況</p>
             <ul className="mt-2 list-disc pl-5 space-y-1">
-              <li>只改了 Revision Log（全量覆蓋，不做 diff）</li>
               <li>產品資料和 Comparison 都沒有實質變更（即使 Sheet 有被編輯過）</li>
             </ul>
           </div>
@@ -664,24 +663,6 @@ Total: 6 product(s) updated + 1 comparison
                   </td>
                   <td className="border border-border px-3 py-2">
                     /compare/[line] + 通知
-                  </td>
-                </tr>
-                <tr>
-                  <td className="border border-border px-3 py-2">
-                    Revision Log
-                  </td>
-                  <td className="border border-border px-3 py-2">
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-sm text-engenius-blue">
-                      loadRevisionLogs
-                    </code>
-                  </td>
-                  <td className="border border-border px-3 py-2">
-                    <code className="rounded bg-muted px-1.5 py-0.5 text-sm text-engenius-blue">
-                      revision_logs
-                    </code>
-                  </td>
-                  <td className="border border-border px-3 py-2">
-                    /changelog/[line]
                   </td>
                 </tr>
               </tbody>

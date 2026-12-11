@@ -1,5 +1,6 @@
 import { google } from "googleapis";
 import { getGoogleAuth } from "@eg/google/auth";
+import type { LayoutFinding } from "./sheets";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -75,106 +76,6 @@ async function getHiddenColumns(
     }
   }
   return hidden;
-}
-
-// ---------------------------------------------------------------------------
-// Revision Log
-// ---------------------------------------------------------------------------
-
-export interface SheetRevisionLog {
-  revision_date: string;
-  parsed_date: string | null;
-  editor: string;
-  action: string;
-  target_page: string;
-  change_type: string;
-  description: string;
-  mkt_close_date: string;
-}
-
-/**
- * Parse date values from revision logs.
- * Google Sheets UNFORMATTED_VALUE returns dates as Excel serial numbers (e.g. 45512).
- * Also handles: "2024/02/26", "231124", "20250207", "8月-08"
- */
-function parseRevisionDate(raw: string): string | null {
-  if (!raw) return null;
-
-  // "2024/02/26" or "2024-02-26"
-  const isoMatch = raw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/);
-  if (isoMatch) {
-    return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
-  }
-
-  // "20250207" (8 digits, YYYYMMdd)
-  const compact8 = raw.match(/^(\d{4})(\d{2})(\d{2})$/);
-  if (compact8) {
-    return `${compact8[1]}-${compact8[2]}-${compact8[3]}`;
-  }
-
-  // "231124" (6 digits, YYMMdd)
-  const compact6 = raw.match(/^(\d{2})(\d{2})(\d{2})$/);
-  if (compact6) {
-    const year = parseInt(compact6[1]) > 50 ? `19${compact6[1]}` : `20${compact6[1]}`;
-    return `${year}-${compact6[2]}-${compact6[3]}`;
-  }
-
-  // "8月-08" or "1月-07" (Chinese month format, no year — assume current/recent year)
-  const cnMatch = raw.match(/^(\d{1,2})月-(\d{2})$/);
-  if (cnMatch) {
-    const month = cnMatch[1].padStart(2, "0");
-    const day = cnMatch[2];
-    const now = new Date();
-    const year = parseInt(month) > now.getMonth() + 1 ? now.getFullYear() - 1 : now.getFullYear();
-    return `${year}-${month}-${day}`;
-  }
-
-  // Excel serial number (exactly 5 digits, range 30000-60000 for ~1982-2064)
-  if (/^\d{5}$/.test(raw)) {
-    const serial = parseInt(raw);
-    if (serial >= 30000 && serial <= 60000) {
-      const date = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
-      const y = date.getUTCFullYear();
-      const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-      const d = String(date.getUTCDate()).padStart(2, "0");
-      return `${y}-${m}-${d}`;
-    }
-  }
-
-  return null;
-}
-
-export async function loadRevisionLogs(
-  sheetId: string,
-  gid: string
-): Promise<SheetRevisionLog[]> {
-  const tabName = await resolveTabName(sheetId, gid);
-  if (!tabName) return [];
-
-  const rows = await fetchTab(sheetId, tabName);
-  if (rows.length < 2) return [];
-
-  // Skip header row (row 0)
-  const results: SheetRevisionLog[] = [];
-  for (let i = 1; i < rows.length; i++) {
-    const row = rows[i];
-    const description = cell(row, 5);
-    if (!description) continue; // skip empty rows
-
-    const rawDate = cell(row, 0);
-    results.push({
-      revision_date: rawDate,
-      parsed_date: parseRevisionDate(rawDate),
-      editor: cell(row, 1),
-      action: cell(row, 2),
-      target_page: cell(row, 3),
-      change_type: cell(row, 4),
-      description,
-      mkt_close_date: cell(row, 6) || cell(row, 7) || "",
-    });
-  }
-
-  return results;
 }
 
 // ---------------------------------------------------------------------------
@@ -540,4 +441,191 @@ export async function loadSeriesSpecs(
   }
 
   return { columns, rows: specRows };
+}
+
+// ---------------------------------------------------------------------------
+// Layout of the line's other tabs
+// ---------------------------------------------------------------------------
+//
+// Every loader above returns EMPTY when its tab is gone or its header row
+// moved, and sync then skips the tab — so the comparison page and the
+// EOC / Orin Box datasheet copy quietly stay as they were at the last good
+// sync. These checks say so. They mirror what each loader looks for; change
+// both together.
+
+/** The tabs beyond Detail Specs / Overview a line reads, by gid. */
+export interface ExtraTabs {
+  comparison_gid?: string | null;
+  cloud_comparison_gid?: string | null;
+  ds_overview_gid?: string | null;
+  /** Only read for series datasheets (ds_scope series / both), like sync. */
+  ds_specs_gid?: string | null;
+}
+
+/** A line's extra tabs, the way sync reads them: the series specs tab only for series datasheets. */
+export function extraTabsOf(line: ExtraTabs & { ds_scope?: string | null }): ExtraTabs {
+  const series = line.ds_scope === "series" || line.ds_scope === "both";
+  return {
+    comparison_gid: line.comparison_gid,
+    cloud_comparison_gid: line.cloud_comparison_gid,
+    ds_overview_gid: line.ds_overview_gid,
+    ds_specs_gid: series && line.ds_overview_gid ? line.ds_specs_gid : null,
+  };
+}
+
+type ExtraTab = "comparison" | "cloud-comparison" | "ds-overview" | "ds-specs";
+
+const TAB_INFO: Record<ExtraTab, { name: string; feeds: string; range: string }> = {
+  comparison: { name: "Comparison", feeds: "SpecHub 比較頁", range: "A1:ZZ12" },
+  "cloud-comparison": { name: "Cloud Comparison", feeds: "SpecHub 比較頁的雲端功能比較", range: "A1:ZZ2" },
+  "ds-overview": { name: "[For DS] Overview & Features", feeds: "這條線 datasheet 的封面文案", range: "A1:C80" },
+  "ds-specs": { name: "[For DS] Technical Specifications", feeds: "系列 datasheet 的規格表", range: "A1:ZZ6" },
+};
+
+const lower = (v: unknown) => String(v ?? "").trim().toLowerCase();
+const colLetter = (idx: number) => {
+  let s = "";
+  for (let n = idx + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+};
+/** First cell in the top rows equal to one of `labels`, searching from column `fromCol`. */
+function findCell(rows: unknown[][], labels: string[], maxRows: number, fromCol = 0): { row: number; col: number } | null {
+  for (let r = 0; r < Math.min(rows.length, maxRows); r++) {
+    for (let c = fromCol; c < (rows[r]?.length ?? 0); c++) {
+      if (labels.includes(lower(rows[r][c]))) return { row: r, col: c };
+    }
+  }
+  return null;
+}
+
+function finding(tab: ExtraTab, what: string, title: string, problem: string, fix: string): LayoutFinding {
+  return {
+    model: null,
+    kind: "layout",
+    key: `${tab}:${what}`,
+    message: `「${title}」${problem}，${TAB_INFO[tab].feeds}會停在上次同步的內容。${fix}`,
+  };
+}
+
+/** Comparison: the "Model #" / "Model Name" row in column A or B, with models after it (see loadComparison). */
+export function inspectComparison(title: string, rows: unknown[][]): LayoutFinding[] {
+  const header = findCell(rows, ["model #", "model name"], 10);
+  if (!header || header.col > 1) {
+    return [
+      finding(
+        "comparison",
+        "model-row",
+        title,
+        header
+          ? `的「Model #」在 ${colLetter(header.col)} 欄，應該在 A 或 B 欄：前面多了欄`
+          : "前 10 列的 A、B 欄找不到「Model #」或「Model Name」",
+        header ? "把多的欄移到最後面或刪掉。" : "請把型號那一列的 A 欄改回「Model #」。",
+      ),
+    ];
+  }
+  const hasModel = (rows[header.row] ?? []).some((v, c) => c > header.col && String(v ?? "").trim() && !/model/i.test(String(v)));
+  if (!hasModel) {
+    return [finding("comparison", "no-models", title, `第 ${header.row + 1} 列「Model #」右邊沒有任何型號`, "請把型號填回這一列。")];
+  }
+  return [];
+}
+
+/** Cloud Comparison: row 1 is the header and must name the model column (see loadCloudComparison). */
+export function inspectCloudComparison(title: string, rows: unknown[][]): LayoutFinding[] {
+  const header = rows[0] ?? [];
+  if (header.some((h) => ["model", "model #", "model name"].includes(lower(String(h ?? "").replace(/\n/g, " "))))) return [];
+  const below = findCell(rows, ["model", "model #", "model name"], rows.length);
+  return [
+    finding(
+      "cloud-comparison",
+      "model-col",
+      title,
+      below ? `的表頭在第 ${below.row + 1} 列，應該在第 1 列：上面多了列` : "第 1 列找不到「Model」欄",
+      below ? "把多的列刪掉，讓表頭回到第 1 列。" : "第 1 列要有一欄叫「Model」。",
+    ),
+  ];
+}
+
+const DS_OVERVIEW_LABELS = ["headline", "overview", "single overview", "ds feature groups", "features & benefits", "software architecture"];
+
+/** [For DS] Overview & Features: a label / value list, labels in column A (see loadLineDatasheetContent). */
+export function inspectDsOverview(title: string, rows: unknown[][]): LayoutFinding[] {
+  if (rows.some((r) => DS_OVERVIEW_LABELS.includes(lower(r?.[0])))) return [];
+  const shifted = findCell(rows, DS_OVERVIEW_LABELS, rows.length, 1);
+  return [
+    finding(
+      "ds-overview",
+      "labels",
+      title,
+      shifted
+        ? `的標籤在 ${colLetter(shifted.col)} 欄，應該在 A 欄：前面多了欄`
+        : "的 A 欄找不到「Headline」「Overview」「DS Feature Groups」這些標籤",
+      shifted ? "把多的欄移到最後面或刪掉。" : "A 欄放標籤、B 欄放內容。",
+    ),
+  ];
+}
+
+/** [For DS] Technical Specifications: "Model Name" and "Model Number" rows in column A, top 6 rows (see loadSeriesSpecs). */
+export function inspectSeriesSpecs(title: string, rows: unknown[][]): LayoutFinding[] {
+  const top = rows.slice(0, 6).map((r) => lower(r?.[0]));
+  const hasName = top.includes("model name");
+  const hasNumber = top.includes("model number") || top.includes("model #");
+  if (hasName && hasNumber) return [];
+  const missing = [!hasName && "「Model Name」", !hasNumber && "「Model Number」"].filter(Boolean).join("和");
+  return [finding("ds-specs", "header", title, `的前 6 列 A 欄找不到${missing}`, "請把那一列的 A 欄改回原本的名稱。")];
+}
+
+const INSPECT: Record<ExtraTab, (title: string, rows: unknown[][]) => LayoutFinding[]> = {
+  comparison: inspectComparison,
+  "cloud-comparison": inspectCloudComparison,
+  "ds-overview": inspectDsOverview,
+  "ds-specs": inspectSeriesSpecs,
+};
+
+/**
+ * Check the line's other tabs. Two API calls whatever the number of tabs —
+ * the tab list, then the top of every tab in one batchGet — so it costs
+ * what the Revision Log sync it replaced did.
+ */
+export async function checkExtraTabs(sheetId: string, tabs: ExtraTabs): Promise<LayoutFinding[]> {
+  const wanted = (
+    [
+      ["comparison", tabs.comparison_gid],
+      ["cloud-comparison", tabs.cloud_comparison_gid],
+      ["ds-overview", tabs.ds_overview_gid],
+      ["ds-specs", tabs.ds_specs_gid],
+    ] as [ExtraTab, string | null | undefined][]
+  ).filter((t): t is [ExtraTab, string] => !!t[1]);
+  if (wanted.length === 0) return [];
+
+  const sheets = google.sheets({ version: "v4", auth: getGoogleAuth() });
+  const meta = await sheets.spreadsheets.get({ spreadsheetId: sheetId, fields: "sheets.properties" });
+  const titleByGid = new Map((meta.data.sheets ?? []).map((s) => [String(s.properties?.sheetId), s.properties?.title ?? ""]));
+
+  const found: LayoutFinding[] = [];
+  const present: [ExtraTab, string][] = [];
+  for (const [tab, gid] of wanted) {
+    const title = titleByGid.get(gid);
+    if (title) {
+      present.push([tab, title]);
+      continue;
+    }
+    found.push({
+      model: null,
+      kind: "layout",
+      key: `${tab}:tab`,
+      message: `產品線設定的 ${TAB_INFO[tab].name} 分頁（gid ${gid}）在規格表裡找不到，可能被刪掉或重建了，${TAB_INFO[tab].feeds}會停在上次同步的內容。請 editor 到產品線設定更新分頁`,
+    });
+  }
+  if (present.length === 0) return found;
+
+  const res = await sheets.spreadsheets.values.batchGet({
+    spreadsheetId: sheetId,
+    ranges: present.map(([tab, title]) => `'${title.replace(/'/g, "''")}'!${TAB_INFO[tab].range}`),
+    valueRenderOption: "FORMATTED_VALUE",
+  });
+  present.forEach(([tab, title], i) => {
+    found.push(...INSPECT[tab](title, (res.data.valueRanges?.[i]?.values ?? []) as unknown[][]));
+  });
+  return found;
 }

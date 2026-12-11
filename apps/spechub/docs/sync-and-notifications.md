@@ -195,7 +195,7 @@ New product added
 | (1) Web Overview | `parseOverviewData` | `products` | Datasheet cover page |
 | (2) Detail Specs | `parseSpecSections` | `spec_sections` → `spec_items` | Datasheet specs + Compare |
 | (3) Comparison | `loadComparison` | `comparisons` | /compare/[line] |
-| Revision Log | `loadRevisionLogs` | `revision_logs` | /changelog/[line] |
+| Revision Log | —（2026-12-10 起不再同步） | `revision_logs`（停在當天） | /changelog/[line] |
 
 ### Web Overview 使用的欄位
 

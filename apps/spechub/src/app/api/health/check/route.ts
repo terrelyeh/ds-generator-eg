@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@eg/db/admin";
 import { gateWithRateLimit } from "@eg/auth/session";
 import { loadLineFromSheet } from "@/lib/google/sheets";
+import { checkExtraTabs, extraTabsOf } from "@/lib/google/sheets-extra";
 import { groupOpenWarnings, type OpenWarning } from "@/lib/health/page-data";
 import {
   countDropWarning,
@@ -44,10 +45,23 @@ export async function POST(request: Request) {
   const supabase = createAdminClient();
   const { data: line } = (await supabase
     .from("product_lines")
-    .select("id, name, sheet_id, detail_specs_gid, overview_gid")
+    .select(
+      "id, name, sheet_id, detail_specs_gid, overview_gid, comparison_gid, cloud_comparison_gid, ds_overview_gid, ds_specs_gid, ds_scope",
+    )
     .eq("name", lineName)
     .maybeSingle()) as {
-    data: { id: string; name: string; sheet_id: string | null; detail_specs_gid: string | null; overview_gid: string | null } | null;
+    data: {
+      id: string;
+      name: string;
+      sheet_id: string | null;
+      detail_specs_gid: string | null;
+      overview_gid: string | null;
+      comparison_gid: string | null;
+      cloud_comparison_gid: string | null;
+      ds_overview_gid: string | null;
+      ds_specs_gid: string | null;
+      ds_scope: string | null;
+    } | null;
   };
   if (!line) return NextResponse.json({ error: `找不到產品線「${lineName}」` }, { status: 404 });
   if (!line.sheet_id || !line.detail_specs_gid) {
@@ -57,6 +71,7 @@ export async function POST(request: Request) {
   let read: Awaited<ReturnType<typeof loadLineFromSheet>>;
   try {
     read = await loadLineFromSheet(line.sheet_id, line.detail_specs_gid, line.overview_gid ?? "0");
+    read.layout.push(...(await checkExtraTabs(line.sheet_id, extraTabsOf(line))));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const quota = /quota/i.test(message);
