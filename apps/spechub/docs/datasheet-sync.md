@@ -47,6 +47,9 @@ Dashboard 預設只顯示 Active，有 Active/All toggle。
     （`detail:AE`、`overview:5`）。Comparison 分頁不檢查:那邊的隱藏欄是刻意排除
   - `missing_required` / `style`（`lib/sync/spec-checks.ts`）— 設定頁的必填規格與寫法對照表。Status Pending
     的型號不查必填。`style` 是建議:存進表、上健檢頁,**不送 Telegram、不進 Sync 提示、不算徽章**
+  - **A 欄會去掉零寬字元**（`stripZeroWidth`,U+200B/200C/200D/2060/FEFF）:A 欄是 key——標籤翻譯、必填規格、
+    版型檢查都靠它精確比對。Cloud AP 的「LED Indicators」曾帶 U+200B,翻譯也被迫存成帶零寬字元的 key
+    （migration 00067 已搬正）。**值不清**:值只印不比對。Comparison 分頁走 `sheets-extra.ts` 的 values.get,沒有清
   - `layout` / `duplicate_model` / `not_in_overview`（migration 00066,`loadLineFromSheet()` 回傳的
     `LayoutFinding`）— 只有整條線讀取才檢查:設定的分頁找不到、A 欄沒有「Model #」（在別欄 = 前面多插了一欄）、
     沒有「Technical Specifications」（表頭列會被當成規格印出,Broadband EOC 就是）、Overview 沒有 Model # 列、

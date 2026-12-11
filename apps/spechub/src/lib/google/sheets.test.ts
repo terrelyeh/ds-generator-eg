@@ -3,7 +3,7 @@ import {
   columnLetter,
   findDetailLayoutIssues,
   findOverviewLayoutIssues,
-  findHiddenCells, findUnlabeledValueRows, isSpecFootnoteLabel, type TabGrid } from "./sheets";
+  findHiddenCells, findUnlabeledValueRows, isSpecFootnoteLabel, stripZeroWidth, type TabGrid } from "./sheets";
 
 describe("isSpecFootnoteLabel", () => {
   it("matches the bilingual two-line label the sheets actually use", () => {
@@ -205,5 +205,14 @@ describe("layout checks", () => {
 
   it("an overview tab without its Model # row is reported", () => {
     expect(findOverviewLayoutIssues(grid([["Headline", "x"]], "Web Overview")).map((i) => i.key)).toEqual(["overview:model-row"]);
+  });
+});
+
+describe("stripZeroWidth", () => {
+  it("removes the invisible characters a paste can carry, and nothing else", () => {
+    expect(stripZeroWidth("LED Indicators\u200b")).toBe("LED Indicators");
+    expect(stripZeroWidth("\ufeffModel #\u2060")).toBe("Model #");
+    expect(stripZeroWidth("a\u200cb\u200dc")).toBe("abc");
+    expect(stripZeroWidth("Wi‑Fi 6 · 2.4 GHz")).toBe("Wi‑Fi 6 · 2.4 GHz");
   });
 });
