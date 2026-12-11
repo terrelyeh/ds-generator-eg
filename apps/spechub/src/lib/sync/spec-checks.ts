@@ -3,6 +3,14 @@
  * sheet columns (migration 00065):
  *
  *   - spec_style_rules: a wrong spelling and its fix. A suggestion.
+ *     Four ways to match (00065 + 00068):
+ *       text       the exact characters, case-sensitive, anywhere (º, "° C")
+ *       word       a whole word, any case (Filitering)
+ *       word_case  a whole word, exact case (Ibs — but not lbs; IPSec — not IPsec)
+ *       pattern    a regular expression, case-sensitive ("120mm": \d+mm\b).
+ *                  `replacement` then says what to do, and the finding
+ *                  quotes the text it matched, since the pattern itself
+ *                  means nothing to a PM.
  *   - required_specs:   a category (or one row in it) a line must have.
  *
  * The matching is pure so it can be tested without a sheet or a database;
@@ -11,12 +19,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logIfDbError } from "@eg/db/errors";
 import type { SheetProduct } from "@/lib/google/sheets";
+import { patternError, type MatchMode } from "@/lib/sync/style-modes";
+
+export { MATCH_MODES, MAX_PATTERN, isMatchMode, patternError, type MatchMode } from "@/lib/sync/style-modes";
 
 export interface StyleRule {
   id: number;
   pattern: string;
   replacement: string;
-  match_mode: "text" | "word";
+  match_mode: MatchMode;
 }
 
 export interface RequiredSpec {
@@ -41,14 +52,33 @@ export interface StyleHit {
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const compiled = new Map<string, RegExp | null>();
+
+function regexOf(rule: StyleRule): RegExp | null {
+  const key = `${rule.match_mode}\u0000${rule.pattern}`;
+  if (compiled.has(key)) return compiled.get(key)!;
+  let re: RegExp | null = null;
+  // Whole word: "Filitering" but not "Prefilitering…". Letters/digits on
+  // either side make it part of a word.
+  const word = `(?<![A-Za-z0-9])${escapeRegExp(rule.pattern)}(?![A-Za-z0-9])`;
+  if (rule.match_mode === "word") re = new RegExp(word, "i");
+  else if (rule.match_mode === "word_case") re = new RegExp(word);
+  else if (rule.match_mode === "pattern") re = patternError(rule.pattern) ? null : new RegExp(rule.pattern, "u");
+  compiled.set(key, re);
+  return re;
+}
+
+/** The text a rule matched in `text`, or null. Exported for tests. */
+export function ruleMatch(rule: StyleRule, text: string): string | null {
+  if (!text) return null;
+  if (rule.match_mode === "text") return text.includes(rule.pattern) ? rule.pattern : null;
+  const m = regexOf(rule)?.exec(text);
+  return m ? m[0] : null;
+}
+
 /** Exported for tests. */
 export function ruleMatches(rule: StyleRule, text: string): boolean {
-  if (!text) return false;
-  if (rule.match_mode === "text") return text.includes(rule.pattern);
-  // Whole word, any case: "Filitering" but not "Prefilitering…", and
-  // "complaint" too. Letters/digits on either side make it part of a word.
-  const re = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(rule.pattern)}(?![A-Za-z0-9])`, "i");
-  return re.test(text);
+  return ruleMatch(rule, text) !== null;
 }
 
 /** Every printed text of a model, with where it sits. */
@@ -74,7 +104,15 @@ export function findStyleHits(p: SheetProduct, rules: StyleRule[]): StyleHit[] {
   const texts = printedTexts(p);
   const hits: StyleHit[] = [];
   for (const rule of rules) {
-    const where = [...new Set(texts.filter((t) => ruleMatches(rule, t.text)).map((t) => t.where.replace(/\s+/g, " ").trim()))];
+    const found: string[] = [];
+    for (const t of texts) {
+      const m = ruleMatch(rule, t.text);
+      if (m === null) continue;
+      const place = t.where.replace(/\s+/g, " ").trim();
+      // A format rule shows what it matched: the regex says nothing to a PM.
+      found.push(rule.match_mode === "pattern" ? `${place}「${m.replace(/\s+/g, " ").slice(0, 40)}」` : place);
+    }
+    const where = [...new Set(found)];
     if (where.length > 0) hits.push({ rule, where });
   }
   return hits;

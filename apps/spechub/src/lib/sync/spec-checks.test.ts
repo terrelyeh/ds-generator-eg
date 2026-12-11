@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SheetProduct } from "@/lib/google/sheets";
-import { findMissingRequired, findStyleHits, ruleMatches, type StyleRule } from "./spec-checks";
+import { findMissingRequired, findStyleHits, patternError, ruleMatch, ruleMatches, type MatchMode, type StyleRule } from "./spec-checks";
 import { countDropWarning, findSheetWarnings, isSuggestion, layoutWarnings, lineScope } from "./sheet-warnings";
 
 const product = (over: Partial<SheetProduct> = {}): SheetProduct => ({
@@ -19,7 +19,7 @@ const product = (over: Partial<SheetProduct> = {}): SheetProduct => ({
   ...over,
 });
 
-const rule = (id: number, pattern: string, replacement: string, match_mode: "text" | "word"): StyleRule => ({
+const rule = (id: number, pattern: string, replacement: string, match_mode: MatchMode): StyleRule => ({
   id,
   pattern,
   replacement,
@@ -45,6 +45,40 @@ describe("ruleMatches", () => {
     expect(ruleMatches(deg, "-20°C~60°C")).toBe(false);
     expect(ruleMatches(rule(4, "° C", "°C", "text"), "5%~95% @ 40° C")).toBe(true);
   });
+
+  it("word_case mode: whole word, exact case", () => {
+    const ibs = rule(5, "Ibs", "lbs", "word_case");
+    expect(ruleMatches(ibs, "2.2 kg / 4.9 Ibs")).toBe(true);
+    expect(ruleMatches(ibs, "2.2 kg / 4.9 lbs")).toBe(false);
+    expect(ruleMatches(ibs, "4.9 IBS")).toBe(false);
+    const ipsec = rule(6, "IPSec", "IPsec", "word_case");
+    expect(ruleMatches(ipsec, "IPSec VPN")).toBe(true);
+    expect(ruleMatches(ipsec, "IPsec VPN")).toBe(false);
+  });
+
+  it("pattern mode: a case-sensitive regex, returning what it matched", () => {
+    const mm = rule(7, "(?<![\\w.])\\d+(?:\\.\\d+)?mm\\b", "數字和 mm 之間空一格", "pattern");
+    expect(ruleMatch(mm, "Dimensions: 120mm x 30mm")).toBe("120mm");
+    expect(ruleMatch(mm, "Dimensions: 120 mm x 30 mm")).toBeNull();
+    expect(ruleMatch(rule(8, "\\d+k\\b", "K 大寫", "pattern"), "MAC table 16K")).toBeNull();
+    expect(ruleMatch(rule(8, "\\d+k\\b", "K 大寫", "pattern"), "MAC table 16k")).toBe("16k");
+  });
+
+  it("a pattern that cannot be used matches nothing instead of throwing", () => {
+    expect(ruleMatches(rule(9, "([a-z", "x", "pattern"), "anything")).toBe(false);
+    expect(ruleMatches(rule(10, "a*", "x", "pattern"), "anything")).toBe(false);
+  });
+});
+
+describe("patternError", () => {
+  it("accepts a working pattern", () => {
+    expect(patternError("\\d+mm\\b")).toBeNull();
+  });
+  it("refuses one that does not compile, matches empty text, or is too long", () => {
+    expect(patternError("([a-z")).toMatch(/格式寫錯/);
+    expect(patternError("x?")).toMatch(/空白/);
+    expect(patternError("a".repeat(201))).toMatch(/最多/);
+  });
 });
 
 describe("findStyleHits", () => {
@@ -60,6 +94,16 @@ describe("findStyleHits", () => {
       [1, ["Common L2 Features"]],
       [2, ["Headline"]],
     ]);
+  });
+
+  it("a format rule quotes what it matched in each place", () => {
+    const p = product({
+      spec_sections: [
+        { category: "Dimensions & Weight", items: [{ label: "Dimensions", value: "120mm x 30mm" }, { label: "Weight", value: "1.2 kg" }] },
+      ],
+    });
+    const hits = findStyleHits(p, [rule(7, "\\d+mm\\b", "數字和 mm 之間空一格", "pattern")]);
+    expect(hits.map((h) => h.where)).toEqual([["Dimensions「120mm」"]]);
   });
 });
 
@@ -96,6 +140,13 @@ describe("findSheetWarnings with rules", () => {
       ["style", "rule:7"],
     ]);
     expect(found[1].message).toBe("「Hisotry」應寫成「History」（Search）");
+  });
+
+  it("a format rule's warning names the fix, so every model shares one title", () => {
+    const fmt = { ...checks, styleRules: [rule(11, "\\d+mm\\b", "數字和 mm 之間空一格", "pattern")] };
+    const p = product({ spec_sections: [{ category: "Physical", items: [{ label: "Dimensions", value: "120mm" }] }] });
+    const found = findSheetWarnings("Cloud Switch", "ECS1528", p, fmt).filter((f) => f.kind === "style");
+    expect(found.map((f) => [f.key, f.message])).toEqual([["rule:11", "格式：數字和 mm 之間空一格（Dimensions「120mm」）"]]);
   });
 
   it("does not ask a Pending model for required specs", () => {

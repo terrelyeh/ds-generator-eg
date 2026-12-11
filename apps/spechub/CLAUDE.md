@@ -147,7 +147,8 @@ Smart Sync(不帶 `force`)**,Sheet 沒改過就整條線跳過;強制要從 `Syn
 （`lib/health/page-data.ts` 的 `groupOpenWarnings`:同一列多台算一處、同一批型號的連續列合成一處,
 因為 PM 是一個範圍一個範圍改的）。徽章在 `(main)/layout.tsx` 每頁讀一次,失敗回 0 不擋頁面。
 頁面讀 `sync_warnings` + `job_heartbeats`（service role,兩張表都沒開給 authenticated）。
-規則（`spec_style_rules`、`required_specs`）在 `/settings/spec-checks`（`spec_checks.edit` = admin/editor/pm）,
+規則（`spec_style_rules`、`required_specs`）在 `/settings/spec-checks`（`spec_checks.edit` = admin/editor/pm）;
+寫法規則有四種比對（`text`／`word`／`word_case`／`pattern`,`lib/sync/style-modes.ts`,client 也 import 所以那支檔不能有 server import）,
 每次同步讀一次;**讀不到就跳過規則類、也不 reconcile 它們**（`checkedKinds`）,否則會把開著的全標成已解決。
 **立即檢查**（`POST /api/health/check`）讀一條線的 Sheet、只更新 `sync_warnings`,不碰產品資料——
 PM 沒有 `sync.run` 也能確認自己改對了。一次一條線、每人每分鐘 6 次:**Google Sheets 讀取額度跟正式同步
