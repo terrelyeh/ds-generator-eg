@@ -1,6 +1,6 @@
 # CLAUDE.md — Product SpecHub (apps/spechub)
 
-> Last updated: 2026-12-10。**本檔只留「改任何東西都可能踩到」的內容**;只有動到特定
+> Last updated: 2026-12-11。**本檔只留「改任何東西都可能踩到」的內容**;只有動到特定
 > 模組才需要的細節在 `docs/` 下,每一段結尾都有指標。
 >
 > Monorepo 拆分完成（Phase 1–5, 2026-06-13 cutover;剩藍圖 §6 登入驗收、repo rename
@@ -30,7 +30,7 @@
 
 **Product SpecHub** — EnGenius 產品規格管理與 Datasheet 自動化系統。
 從 Google Sheets 同步產品資料到 Supabase，前端提供 Dashboard 管理、
-Spec Comparison、Change Log，並能生成 PDF Datasheet（多語言）。
+Spec Comparison、Change Log（Revision Log 2026-12-10 起不再同步，頁面停在當天），並能生成 PDF Datasheet（多語言）。
 
 另含 **Tender Datasheets**（`/projects`;標案用的暫時性 datasheet,
 與產品目錄平行、永不進 sync/RAG）。
@@ -119,6 +119,9 @@ locale-aware 圖片雙向同步。另見 [`docs/sync-and-notifications.md`](docs
 **規格比對在 `lib/sync/spec-diff.ts`**:逐項比之外,還會**依順序比整張表**——用分類名當 Map key
 會把資料庫裡兩個同名分類收成一個,判成「沒變」就永遠不重寫(pitfall #83)。同一分類出現兩次以上
 照存,但會在 Telegram 與 Sync 提示裡列「⚠️ 請檢查 Sheet」。
+**A 欄（分類名、規格標籤）是 key**:標籤翻譯、必填規格、版型檢查都用它精確比對,所以 parser 會去掉零寬字元
+（`stripZeroWidth`,migration 00067 已把既有標籤與 2 筆翻譯 key 搬正）。**改標籤文字 = 翻譯對不上**,
+批次改規格時只改值;要改標籤得連 `spec_label_translations.original_label` 一起搬。
 **Sheet 問題警告**（`lib/sync/sheet-warnings.ts`,同步與 `/health` 的立即檢查共用）:重複分類、
 **A 欄空白但型號欄有值的列**（parser 遇到沒標籤的列整列跳過——同步成功、PDF 少一段、零錯誤;
 合併儲存格下面幾列也算）、**被隱藏的欄／列**（同步照讀、照印,只是檢查的人看不到）、
@@ -148,7 +151,10 @@ Smart Sync(不帶 `force`)**,Sheet 沒改過就整條線跳過;強制要從 `Syn
 因為 PM 是一個範圍一個範圍改的）。徽章在 `(main)/layout.tsx` 每頁讀一次,失敗回 0 不擋頁面。
 頁面讀 `sync_warnings` + `job_heartbeats`（service role,兩張表都沒開給 authenticated）。
 規則（`spec_style_rules`、`required_specs`）在 `/settings/spec-checks`（`spec_checks.edit` = admin/editor/pm）;
-寫法規則有四種比對（`text`／`word`／`word_case`／`pattern`,`lib/sync/style-modes.ts`,client 也 import 所以那支檔不能有 server import）,
+寫法規則有四種比對（`text`／`word`／`word_case`／`pattern`,migration 00068;`lib/sync/style-modes.ts`,client 也 import
+所以那支檔不能有 server import）。`pattern` 是分大小寫的 JS regex（`u` flag）,健檢訊息標題用 `replacement`
+（「格式：…」）、位置後附抓到的文字,這樣每台標題相同、健檢頁照樣一條規則一項;編譯不過或會符合空字串的由
+`/api/spec-checks` 的 `patternError` 擋下,漏進表裡的不比對。規則
 每次同步讀一次;**讀不到就跳過規則類、也不 reconcile 它們**（`checkedKinds`）,否則會把開著的全標成已解決。
 **立即檢查**（`POST /api/health/check`）讀一條線的 Sheet、只更新 `sync_warnings`,不碰產品資料——
 PM 沒有 `sync.run` 也能確認自己改對了。一次一條線、每人每分鐘 6 次:**Google Sheets 讀取額度跟正式同步
@@ -379,6 +385,9 @@ auth.users → profiles ← email_whitelist.invited_by
 Station AP「Model #(Number)」、Cloud VPN Firewall 的 Cloud Comparison A1 空白、Orin Box 的兩個 `[For DS]`
 分頁不見、L3 A132 等）列在 [`docs/pending-assets.md`](docs/pending-assets.md) #6;
 `/health` 頁上看得到即時狀態。**Switch 的 Compliance 必填已建好但關著**,TPM 補完資料後在設定頁打開。
+**規格寫法參照表（2026-12-11 草稿）等 PM 拍板**:拍板後的步驟（整理定案、試跑後寫規則、AI 批次改規格值／PM 改需判斷的、
+E 規格分層一條線一條線改）和 17 條格式規則候選的試跑結果在 [`docs/next-steps.md`](docs/next-steps.md)「規格寫法規則」。
+**寫進 `spec_style_rules`、改 Sheet 都是正式資料,先試跑、等 Terrel 點頭。**
 
 ## Deployment
 

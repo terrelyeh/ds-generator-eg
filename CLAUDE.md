@@ -70,7 +70,8 @@
   `db push` 會先比對正式資料庫的 `supabase_migrations.schema_migrations`,而那張表記的是 69 筆
   **時間戳記版本**（`20260331…`–`20260916060521`）,
   本機檔案卻是 `00064_…` 這種編號——兩邊對不上,CLI 直接拒絕（`DbPushMissingLocalError`）。
-  9/16 之後的 migration 都是直接執行 SQL 套的,紀錄表裡沒有它們。**不是帳號問題**:這個目錄用的
+  9/16 之後的 migration 多半是直接執行 SQL 套的,紀錄表裡沒有它們;00067、00068（2026-12-11）是用 Supabase MCP 的
+  `apply_migration` 套的,紀錄表各多一筆時間戳記版本——看到不用處理,也不代表 `db push` 能用了。**不是帳號問題**:這個目錄用的
   cli-terrel 本來就看得到 DS Generator EG（2026-12-09 用 `sb-who` 確認過）。
   - 因為沒有紀錄表擋著,**同一份 SQL 可能被跑兩次**——寫 migration 一律用 `if not exists`／
     `create or replace`,能重複套用（00064 在本機容器連跑兩次驗證過）
