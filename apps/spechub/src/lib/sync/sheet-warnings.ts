@@ -115,7 +115,12 @@ export function findSheetWarnings(
       }
     }
     for (const hit of findStyleHits(sheet, checks.styleRules)) {
-      add("style", `rule:${hit.rule.id}`, `「${hit.rule.pattern}」應寫成「${hit.rule.replacement}」（${hit.where.join("、")}）`);
+      // A format rule's pattern is a regex: name the fix instead, and the
+      // places quote what was matched. The title stays the same for every
+      // model, so the health page still groups one item per rule.
+      const title =
+        hit.rule.match_mode === "pattern" ? `格式：${hit.rule.replacement}` : `「${hit.rule.pattern}」應寫成「${hit.rule.replacement}」`;
+      add("style", `rule:${hit.rule.id}`, `${title}（${hit.where.join("、")}）`);
     }
   }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@eg/db/admin";
 import { gate, getCurrentUser } from "@eg/auth/session";
+import { isMatchMode, patternError } from "@/lib/sync/style-modes";
 
 /**
  * Settings → 規格寫法與必填: the rules the health check applies to the sheets
@@ -53,8 +54,14 @@ function fields(type: Kind, body: Record<string, unknown>, partial: boolean): Re
     if (!partial || has("replacement")) out.replacement = str(body.replacement);
     if (!partial || has("match_mode")) {
       const mode = body.match_mode ?? "word";
-      if (mode !== "text" && mode !== "word") return "比對方式只能是 text 或 word";
+      if (!isMatchMode(mode)) return "比對方式只能是 text、word、word_case 或 pattern";
       out.match_mode = mode;
+    }
+    // A format rule must compile. On a PATCH that sends only one of the two,
+    // the caller checks the stored other half (see PATCH).
+    if (out.match_mode === "pattern" && typeof out.pattern === "string") {
+      const bad = patternError(out.pattern);
+      if (bad) return bad;
     }
   } else {
     if (!partial || has("product_line_id")) {
@@ -121,6 +128,16 @@ export async function PATCH(request: Request) {
   if (typeof f === "string") return NextResponse.json({ error: f }, { status: 400 });
 
   const supabase = createAdminClient();
+  // Only the pattern, or only the mode, changed: check the pair as it will be stored.
+  if (body.type === "rule" && ("pattern" in f) !== ("match_mode" in f)) {
+    const { data: cur } = await supabase.from("spec_style_rules").select("pattern, match_mode").eq("id", body.id).maybeSingle();
+    if (cur) {
+      const pattern = (f.pattern as string | undefined) ?? cur.pattern;
+      const mode = (f.match_mode as string | undefined) ?? cur.match_mode;
+      const bad = mode === "pattern" ? patternError(pattern) : null;
+      if (bad) return NextResponse.json({ error: bad }, { status: 400 });
+    }
+  }
   const { data, error } = await supabase
     .from(TABLE[body.type])
     .update({ ...f, updated_by: a.email, updated_at: new Date().toISOString() } as never)

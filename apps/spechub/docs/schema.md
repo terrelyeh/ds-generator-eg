@@ -94,7 +94,10 @@ hardware_image（此欄 nullable，清空用 `null` 才對）, qr_label, qr_url,
   `first_seen_at` / `last_seen_at` / `resolved_at`（null = 未解決,有 partial index）。解決不刪,再出現就重開同一列。
   RLS 開、沒有 policy,只有 service role 讀寫（`/api/sync`、`/api/health/check`、`/health` 頁）
 - `spec_style_rules`（migration `00065`）— 寫法對照表:`pattern` → `replacement`,`match_mode` `word`（整個字、
-  不分大小寫）／`text`（字元、分大小寫,給符號用）,`enabled`。`required_specs` — 每條線必填的 `category`
+  不分大小寫）／`text`（字元、分大小寫,給符號用）,`enabled`;migration `00068` 加 `word_case`（整個字、分大小寫）
+  和 `pattern`（JS 正規表示式、分大小寫,`u` flag;`replacement` 改放「要怎麼改」的說明,健檢訊息是
+  `格式：<replacement>（<位置>「<抓到的字>」）`）。編譯不過或會符合空字串的 pattern 由 `/api/spec-checks` 擋下,
+  漏進表裡的不比對、不會讓同步壞掉（`lib/sync/style-modes.ts` 的 `patternError`）。`required_specs` — 每條線必填的 `category`
   （`label` null = 整個分類）,FK `product_line_id`,`unique nulls not distinct`,**新增預設 `enabled = false`**。
   兩張都 service role only,設定頁 `/api/spec-checks` 讀寫。`sync_warnings.kind` 同一支 migration 擴成六種,
   migration `00066` 再加 `layout`（整條線層級,存在 `product_name = '@<線名>'`）、`duplicate_model`、

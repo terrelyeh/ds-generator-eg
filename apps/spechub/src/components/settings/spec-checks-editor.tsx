@@ -5,12 +5,13 @@ import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
+import { MATCH_MODES, type MatchMode } from "@/lib/sync/style-modes";
 
 interface Rule {
   id: number;
   pattern: string;
   replacement: string;
-  match_mode: "text" | "word";
+  match_mode: MatchMode;
   note: string | null;
   enabled: boolean;
   updated_by: string | null;
@@ -30,10 +31,18 @@ interface Line {
   name: string;
 }
 
-const MODE_LABEL: Record<Rule["match_mode"], string> = {
+const MODE_LABEL: Record<MatchMode, string> = {
   word: "整個字（不分大小寫）",
+  word_case: "整個字（分大小寫）",
   text: "字元（分大小寫）",
+  pattern: "格式（正規表示式）",
 };
+
+const modeOptions = MATCH_MODES.map((m) => (
+  <option key={m} value={m}>
+    {MODE_LABEL[m]}
+  </option>
+));
 
 /**
  * Settings → 規格寫法與必填. Each change saves on its own (add, switch,
@@ -246,8 +255,7 @@ export function SpecChecksEditor() {
                           value={eMode}
                           onChange={(e) => setEMode(e.target.value as Rule["match_mode"])}
                         >
-                          <option value="word">{MODE_LABEL.word}</option>
-                          <option value="text">{MODE_LABEL.text}</option>
+                          {modeOptions}
                         </select>
                       </td>
                       <td className="px-3 py-2">
@@ -305,8 +313,7 @@ export function SpecChecksEditor() {
                 </td>
                 <td className="px-3 py-2">
                   <select className={input} value={rMode} onChange={(e) => setRMode(e.target.value as Rule["match_mode"])}>
-                    <option value="word">{MODE_LABEL.word}</option>
-                    <option value="text">{MODE_LABEL.text}</option>
+                    {modeOptions}
                   </select>
                 </td>
                 <td className="px-3 py-2">
@@ -323,7 +330,8 @@ export function SpecChecksEditor() {
           </table>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          「整個字」適合錯字（Filitering 不會誤抓到別的字裡）；「字元」適合符號，例如 º、多出來的空格。
+          「整個字（不分大小寫）」適合錯字（Filitering 不會誤抓到別的字裡）；「整個字（分大小寫）」適合只錯在大小寫的字，例如 Ibs、IPSec；「字元」適合符號，例如 º、多出來的空格。
+          「格式」用正規表示式比對一類寫法，例如 <code className="font-mono">\d+mm\b</code> 會抓到 120mm、50mm；這時「正確寫法」欄寫要怎麼改（例如「數字和 mm 之間空一格」），健檢會列出實際抓到的文字。
         </p>
       </section>
 
