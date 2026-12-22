@@ -1,5 +1,12 @@
 import path from "path";
 import type { NextConfig } from "next";
+import { sourceFingerprint } from "./build-version";
+
+// Kept in process.env so build workers that load this file again inherit the
+// same values; a second `new Date()` would give the client bundle and the
+// server different build times.
+process.env.APP_BUILT_AT ??= new Date().toISOString();
+process.env.APP_VERSION_ID ??= sourceFingerprint(__dirname);
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@sparticuz/chromium-min", "puppeteer-core"],
@@ -9,7 +16,8 @@ const nextConfig: NextConfig = {
   // at the workspace root so serverless bundles still pick them up.
   outputFileTracingRoot: path.join(__dirname, "../.."),
   env: {
-    BUILD_TIME: new Date().toISOString(),
+    APP_BUILT_AT: process.env.APP_BUILT_AT,
+    APP_VERSION_ID: process.env.APP_VERSION_ID,
   },
   experimental: {
     // Cache dynamic routes in the client router for 30s so bouncing
