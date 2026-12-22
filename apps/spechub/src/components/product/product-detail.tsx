@@ -367,6 +367,42 @@ function LayoutIssueBlock({
   );
 }
 
+const IMAGE_FIELD_LABELS: Record<string, string> = {
+  product_image: "Product Image",
+  hardware_image: "Hardware Image",
+  hardware_image_2: "Hardware Image 2",
+};
+
+/** Say what "Resync Images" did — silence read as "the button is broken". */
+function reportImageResync(result: {
+  folder_listed: boolean;
+  folder_empty: boolean;
+  updated: string[];
+  cleared: string[];
+  failed: string[];
+}) {
+  const names = (fields: string[]) => fields.map((f) => IMAGE_FIELD_LABELS[f] ?? f).join(", ");
+  if (!result.folder_listed) {
+    toast.error("Couldn't read the DS Images folder in Drive. Nothing was changed.");
+    return;
+  }
+  if (result.folder_empty) {
+    toast.warning("The DS Images folder in Drive is empty. Nothing was changed.");
+    return;
+  }
+  if (result.failed.length > 0) {
+    toast.error(`Failed to sync: ${names(result.failed)}. Please try again.`);
+  }
+  if (result.cleared.length > 0) {
+    toast.warning(`Removed (no longer in Drive): ${names(result.cleared)}`);
+  }
+  if (result.updated.length > 0) {
+    toast.success(`Updated from Drive: ${names(result.updated)}`);
+  } else if (result.failed.length === 0 && result.cleared.length === 0) {
+    toast.success("Images already match Drive.");
+  }
+}
+
 function ImageUploadButton({
   modelName,
   imageType,
@@ -466,7 +502,9 @@ function ImageUploadButton({
           <img
             src={currentUrl}
             alt={`${modelName} ${imageType}`}
-            className="h-32 w-auto object-contain cursor-pointer hover:opacity-80 transition-opacity"
+            // Width is capped because the height is fixed: a trimmed 1U switch is
+            // ~10:1, so h-32 alone made it 1250px wide and filled the card.
+            className="h-32 w-auto max-w-72 sm:max-w-96 object-contain cursor-pointer hover:opacity-80 transition-opacity"
             onClick={() => setLightbox(true)}
             title="Click to enlarge"
           />
@@ -827,10 +865,7 @@ export function ProductDetail({ product, solutionSlug = "cloud", versions, trans
       );
       const data = await res.json();
       if (data.ok) {
-        const cleared = data.english?.cleared ?? [];
-        if (cleared.length > 0) {
-          alert(`Resync complete. Cleared (deleted in Drive): ${cleared.join(", ")}`);
-        }
+        reportImageResync(data.english);
         router.refresh();
       } else {
         alert(`Resync failed: ${data.error || "Unknown error"}${data.details ? `\n\n${data.details}` : ""}`);

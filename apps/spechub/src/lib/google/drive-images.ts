@@ -3,6 +3,7 @@ import { Readable } from "stream";
 import { getGoogleAuth } from "@eg/google/auth";
 import { getLocaleSuffix } from "./drive-versions";
 import { throwIfDbError } from "@eg/db/errors";
+import { versionedImageUrl } from "@/lib/image-version";
 
 const DS_IMAGES_FOLDER_NAME = "DS Images";
 
@@ -751,7 +752,7 @@ export async function syncLocalizedHardwareImage(params: {
   }
 
   const { data: urlData } = supabase.storage.from("datasheets").getPublicUrl(storagePath);
-  const publicUrl = urlData.publicUrl;
+  const publicUrl = versionedImageUrl(urlData.publicUrl, buffer);
 
   // Upsert into product_translations (hardware_image field only —
   // other fields untouched)
@@ -916,7 +917,7 @@ export async function syncProductImages(
         .from("datasheets")
         .getPublicUrl(storagePath);
 
-      result[key] = urlData.publicUrl;
+      result[key] = versionedImageUrl(urlData.publicUrl, buffer);
     } catch (err) {
       console.error(
         `Failed to sync ${fileName}:`,
@@ -1006,7 +1007,7 @@ export async function syncSeriesImages(params: {
           return null;
         }
         const { data } = supabase.storage.from("datasheets").getPublicUrl(storagePath);
-        return data.publicUrl;
+        return versionedImageUrl(data.publicUrl, buffer);
       } catch (err) {
         console.error(
           `[syncSeriesImages] ${fileName} failed:`,

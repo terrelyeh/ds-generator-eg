@@ -32,7 +32,7 @@ export async function POST(request: Request) {
 
   const { data: product, error: productError } = await supabase
     .from("products")
-    .select("id, model_name, product_image, hardware_image, current_versions, product_line_id")
+    .select("id, model_name, product_image, hardware_image, hardware_image_2, current_versions, product_line_id")
     .eq("model_name", model)
     .single();
 
@@ -56,12 +56,14 @@ export async function POST(request: Request) {
     );
   }
 
-  // English sync (handles product + hardware + delete propagation)
+  // English sync (handles product + hardware + delete propagation).
+  //
+  // Always forced: someone pressed a button because the picture is wrong.
+  // The timestamp check would skip exactly that case — a file re-uploaded to
+  // Drive keeps the modified time it had on the PM's disk, which can be older
+  // than our last copy, and then no number of presses ever refreshes it.
   const imgResult = await syncProductImages(model, supabase, line.ds_images_folder_id, {
-    existingImages: {
-      product_image: product.product_image || undefined,
-      hardware_image: product.hardware_image || undefined,
-    },
+    force: true,
   });
 
   // `""`, never `null`: these columns are NOT NULL DEFAULT '' (pitfall #60).
@@ -69,15 +71,13 @@ export async function POST(request: Request) {
   // statement was dropped — including a perfectly good new URL for the other
   // column in the same object — while the response reported it as cleared.
   const imageUpdate: Record<string, string> = {};
-  if (imgResult.product_image_url) {
-    imageUpdate.product_image = imgResult.product_image_url;
-  } else if (canClear(imgResult, "product_image") && product.product_image) {
-    imageUpdate.product_image = "";
-  }
-  if (imgResult.hardware_image_url) {
-    imageUpdate.hardware_image = imgResult.hardware_image_url;
-  } else if (canClear(imgResult, "hardware_image") && product.hardware_image) {
-    imageUpdate.hardware_image = "";
+  for (const field of ["product_image", "hardware_image", "hardware_image_2"] as const) {
+    const url = imgResult[`${field}_url`];
+    if (url) {
+      if (url !== product[field]) imageUpdate[field] = url;
+    } else if (canClear(imgResult, field) && product[field]) {
+      imageUpdate[field] = "";
+    }
   }
   if (Object.keys(imageUpdate).length > 0) {
     throwIfDbError(`${model} products image update`)(
@@ -96,7 +96,7 @@ export async function POST(request: Request) {
     try {
       const res = await syncLocalizedHardwareImage({
         modelName: model,
-                locale,
+        locale,
         lineName: line.name,
         enDsImagesFolderId: line.ds_images_folder_id,
         supabase,
@@ -112,12 +112,11 @@ export async function POST(request: Request) {
     ok: true,
     model,
     english: {
-      product_image: imageUpdate.product_image !== undefined ? imageUpdate.product_image : product.product_image,
-      hardware_image: imageUpdate.hardware_image !== undefined ? imageUpdate.hardware_image : product.hardware_image,
       folder_listed: imgResult.folder_listed,
-      cleared: Object.entries(imageUpdate)
-        .filter(([, v]) => v === null)
-        .map(([k]) => k),
+      folder_empty: imgResult.folder_empty,
+      updated: Object.keys(imageUpdate).filter((k) => imageUpdate[k] !== ""),
+      cleared: Object.keys(imageUpdate).filter((k) => imageUpdate[k] === ""),
+      failed: imgResult.failed,
     },
     locales: localeResults,
   });
