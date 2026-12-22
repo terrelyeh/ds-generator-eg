@@ -112,6 +112,15 @@ function getCell(row: unknown[] | undefined, colIdx: number): string {
  * defining formatting runs across the cell text. We walk the runs and
  * drop any segment whose format.strikethrough === true.
  *
+ * Line breaks are the exception. A strikethrough that covers only the
+ * "\n" between two lines (left behind when a PM struck a line out and
+ * later retyped or un-struck the text) is invisible in the sheet, but
+ * dropping it glued the two neighbouring lines together: Cloud Switch
+ * "Common L2 Features" printed "Multicast FilteringIGMP Snooping". So the
+ * cell is cleaned line by line: struck characters are removed, a line whose
+ * text was entirely struck is removed together with its line break, and a
+ * struck line break between two surviving lines is kept.
+ *
  * If no runs are present, the whole cell shares one format (from
  * `effectiveFormat.textFormat`). Runs always cover the full cell text
  * starting at index 0 per the Sheets API contract.
@@ -145,7 +154,7 @@ export function stripZeroWidth(text: string): string {
   return text.replace(ZERO_WIDTH, "");
 }
 
-function cellToCleanValue(cell: SheetCell | undefined | null): string | number | "" {
+export function cellToCleanValue(cell: SheetCell | undefined | null): string | number | "" {
   if (!cell) return "";
 
   // Prefer raw numeric when present (matches UNFORMATTED_VALUE semantics
@@ -164,15 +173,59 @@ function cellToCleanValue(cell: SheetCell | undefined | null): string | number |
   if (!runs || runs.length === 0) {
     return defaultStrike ? "" : text;
   }
+  if (!runs.some((r) => r.format?.strikethrough === true)) return text;
 
-  // Walk runs and keep only non-strikethrough segments
-  let result = "";
+  // Per UTF-16 code unit (the unit of startIndex): is it struck through?
+  const struck = new Array<boolean>(text.length).fill(false);
   for (let i = 0; i < runs.length; i++) {
+    if (runs[i].format?.strikethrough !== true) continue;
     const start = runs[i].startIndex ?? 0;
     const end = i + 1 < runs.length ? (runs[i + 1].startIndex ?? text.length) : text.length;
-    const isStrike = runs[i].format?.strikethrough === true;
-    if (!isStrike) result += text.slice(start, end);
+    for (let k = start; k < end && k < text.length; k++) struck[k] = true;
   }
+
+  // Split into logical lines. A break is "\n", "\r\n" or a lone "\r";
+  // each line remembers the break that followed it so \r\n survives as is.
+  interface Line {
+    kept: string;
+    dropped: string;
+    brk: string;
+  }
+  const lines: Line[] = [];
+  let cur: Line = { kept: "", dropped: "", brk: "" };
+  for (let k = 0; k < text.length; k++) {
+    const ch = text[k];
+    if (ch === "\n" || ch === "\r") {
+      let brk = ch;
+      if (ch === "\r" && text[k + 1] === "\n") {
+        brk = "\r\n";
+        k++;
+      }
+      cur.brk = brk;
+      lines.push(cur);
+      cur = { kept: "", dropped: "", brk: "" };
+      continue;
+    }
+    if (struck[k]) cur.dropped += ch;
+    else cur.kept += ch;
+  }
+  lines.push(cur);
+
+  // A line whose visible text was entirely struck out goes away with its
+  // break, so it leaves no blank line. Any other line keeps what was not
+  // struck — including an intentional blank line, which has nothing struck.
+  let result = "";
+  let pendingBreak: string | null = null;
+  for (const line of lines) {
+    const fullyStruck = line.kept.trim() === "" && line.dropped.trim() !== "";
+    if (fullyStruck) continue;
+    if (pendingBreak !== null) result += pendingBreak;
+    result += line.kept;
+    pendingBreak = line.brk;
+  }
+  // Keep a trailing break only when the last line itself survived.
+  const last = lines[lines.length - 1];
+  if (pendingBreak && !(last.kept.trim() === "" && last.dropped.trim() !== "")) result += pendingBreak;
   return result;
 }
 
