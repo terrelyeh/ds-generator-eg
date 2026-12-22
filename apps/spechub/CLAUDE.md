@@ -403,6 +403,10 @@ npm run lint
   `lib/monitoring/health.ts` 的純函式，有測試）、**`/api/cron/website-check` 週一到週五 09:30**。
   ⚠️ **新增 `/api/cron/*` 的路由不用改 proxy**（`SERVICE_PATHS` 放行整個前綴,handler 自己 `requireCron`）——
   2026-09-16 以前沒放行,`/api/cron/health` 一直被導到登入頁,健康檢查從沒跑過;**新排程記得寫心跳並登記 `EXPECTED_JOBS`**
+- **版本與新版通知**（2026-12-22）：頁尾顯示版本與最後更新時間（= 建置時間，台灣時區）。開著的分頁每 5 分鐘、
+  以及切回分頁時問 `/api/version`，不同就在右下角提醒重新整理（`update-notice.tsx`）。比的是**原始碼指紋**
+  （`build-version.ts`），不是建置時間——每次 push 兩個 app 都會重新部署，只改文件或 EnGenie 不該跳通知。
+  ⚠️ **spechub 新增會影響畫面的來源資料夾時要加進 `SOURCES`**，漏了不會報錯，只是不會通知
 - **Supabase org 是 Pro 方案**（2026-10-13 起）。之前 Free 方案 Storage 衝過 1 GB,
   Supabase 對 REST / Storage / Auth **全部回 402**,兩個 app 一起掛,而且 Storage API 也被鎖、
   沒辦法刪檔自救（pitfall #82）。現在 ~730 MB,PDF 有自動清,圖片沒有

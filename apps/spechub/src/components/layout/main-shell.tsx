@@ -12,6 +12,8 @@ import Link from "next/link";
 import { Toaster } from "@/components/ui/sonner";
 import { Navbar } from "@/components/layout/navbar";
 import { EngenieWidget } from "@/components/layout/engenie-widget";
+import { UpdateNotice } from "@/components/layout/update-notice";
+import { APP_BUILT_AT, describeBuild } from "@/lib/app-version";
 import { can, type Role } from "@eg/auth/permissions";
 
 interface MainShellProps {
@@ -28,6 +30,7 @@ interface MainShellProps {
 
 export function MainShell({ children, user, healthCount = 0 }: MainShellProps) {
   const showAsk = can(user?.role, "ask.use");
+  const build = describeBuild(APP_BUILT_AT);
 
   return (
     <div className="flex min-h-full flex-col">
@@ -61,9 +64,15 @@ export function MainShell({ children, user, healthCount = 0 }: MainShellProps) {
           >
             Tender Datasheets 指南
           </a>
+          {build && (
+            <div className="mt-1.5 tabular-nums">
+              版本 {build.version}&nbsp;&middot;&nbsp;最後更新 {build.updatedAt}
+            </div>
+          )}
         </div>
       </footer>
       <Toaster />
+      <UpdateNotice />
       {showAsk && <EngenieWidget />}
     </div>
   );
