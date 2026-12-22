@@ -90,6 +90,11 @@ MKT web upload (任一語言) ──write-through──▶ Supabase + 對應語�
 - **同步路徑**：`syncLocalizedHardwareImage()` 在 sync cron 針對每個啟用的 locale 各跑一次，寫入 `product_translations.hardware_image`
 - **Locale 代碼**：`ja` 和 `zh`（zh-TW 簡寫），統一用 ISO 639-1 語言代碼。舊的 `_jp` / `_JP` 已在 2026-04-15 透過 `scripts/rename-jp-to-ja.mjs` 全面改名
 - Drive 上傳失敗不影響 Supabase（non-blocking）
+- **圖片網址帶內容指紋 `?v=<hash>`**（2026-12-22，`lib/image-version.ts`）：Storage 路徑固定、原地覆寫，而且
+  `max-age=3600`，所以以前同步成功了，瀏覽器還會顯示舊圖最多一小時。新增寫入圖片的地方一律用 `versionedImageUrl()`。
+  舊資料列沒有 `?v=`，下一次重新下載時才補上
+- **「Resync Images」一律強制重抓**（同日）：`/api/sync` 的 Smart Sync 用 Drive `modifiedTime` 比 Storage 時間，但上傳到
+  Drive 的檔案會保留電腦上的原始修改時間，可能比 Storage 舊而被跳過。單一產品的按鈕不走這個判斷；整條線的同步仍然走
 
 
 ### 2026-09-04：一條線裡的產品並行、Drive 資料夾清單只列一次

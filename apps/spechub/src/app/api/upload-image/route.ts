@@ -24,6 +24,7 @@ import {
 } from "@/lib/google/drive-images";
 import { getLocaleSuffix } from "@/lib/google/drive-versions";
 import { gate } from "@eg/auth/session";
+import { versionedImageUrl } from "@/lib/image-version";
 
 /**
  * POST /api/upload-image
@@ -164,7 +165,7 @@ export async function POST(request: Request) {
     .from("datasheets")
     .getPublicUrl(storagePath);
 
-  const publicUrl = urlData.publicUrl;
+  const publicUrl = versionedImageUrl(urlData.publicUrl, storageBuffer);
 
   // 2. Update records.
   //
